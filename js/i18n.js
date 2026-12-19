@@ -282,7 +282,7 @@ var I18N = (function () {
     [/^(\d+) of (\d+) on$/, "$1 de $2 encendidas"], [/^On, (\d+)%$/, "Encendido, $1%"], [/^Some on, (\d+)%$/, "Algunas encendidas, $1%"],
     [/^(.+) on or off$/, "$1: encender o apagar"], [/^(.+) brightness$/, "Brillo de $1"], [/^(.+) \(zone\)$/, "$1 (zona)"],
     [/^City (\d)$/, "Ciudad $1"], [/^Spot (\d)$/, "Lugar $1"], [/^Step (\d) of (\d)$/, "Paso $1 de $2"],
-    [/^Version (.+) is ready in Downloads\.$/, "La versión $1 está lista en Descargas."], [/^Version (.+) is ready\.$/, "La versión $1 está lista."], [/^Live version (.+) is ready\. Installing it moves this tablet off the Dev build\.$/, "La versión estable $1 está lista. Al instalarla, esta tableta deja la versión de pruebas."],
+    [/^Version (.+) is ready in Downloads\.$/, "La versión $1 está lista en Descargas."], [/^Version (.+) is ready\.$/, "La versión $1 está lista."], [/^What's new in (.+)$/, "Novedades en $1"], [/^Live version (.+) is ready\. Installing it moves this tablet off the Dev build\.$/, "La versión estable $1 está lista. Al instalarla, esta tableta deja la versión de pruebas."],
     [/^Version (.+)$/, "Versión $1"], [/^Installing version (.+)$/, "Instalando la versión $1"],
     [/^(.+) \(before a restore\)$/, "$1 (antes de restaurar)"], [/^(.+) \(manual\)$/, "$1 (manual)"],
     [/^Home: (.+)$/, "Casa: $1"], [/^(.+)\. Time zone (.+)$/, "$1. Zona horaria $2"],

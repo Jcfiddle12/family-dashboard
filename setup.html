@@ -93,6 +93,8 @@ button.custom::after{content:"";position:absolute;inset:10px;border-radius:50%;b
   .sysrow:first-of-type{border-top:0}
   .sysrow .grow{flex:1;min-width:200px}
   .sysrow small{display:block;color:var(--muted);font-size:14px}
+  .upd-notes{margin:4px 0 14px;padding:12px 14px;border-radius:12px;background:var(--soft,rgba(127,127,127,.08))}
+  .upd-notes-text{white-space:pre-wrap;color:var(--muted);font-size:14px;margin-top:6px;line-height:1.45}
   small.hint{display:block;color:var(--muted);font-size:14px;margin:6px 0 4px}
   .bk{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
   .bk span{flex:1}
@@ -351,6 +353,7 @@ const VIEWS = {
     <h2>Updates and backups</h2>
     <div class="sysrow"><div class="grow"><b>Version ${esc(u.current || (BK && BK.version) || '')}</b><small id="updNote">${u.downgrade ? `Live version ${esc(u.available)} is ready. Installing it moves this tablet off the Dev build.` : u.available ? `Version ${esc(u.available)} is ready${u.source === 'downloads' ? ' in Downloads' : ''}.` : u.error ? esc(u.error) : U ? "You're on the newest version." : 'Checking...'}</small></div>
       <button class="btn" type="button" id="updCheck">Check again</button>${u.available ? `<button class="btn primary" type="button" id="updApply">${u.downgrade ? 'Switch to Live' : 'Install update'}</button>` : ''}</div>
+    ${u.available && u.notes ? `<div class="upd-notes"><b>What's new in ${esc(u.available)}</b><div class="upd-notes-text" data-notr>${esc(u.notes)}</div></div>` : ''}
     <label>Update channel<select id="updChan">
       <option value="live" ${S.update_channel !== 'dev' ? 'selected' : ''}>Live (stable, recommended)</option>
       <option value="dev" ${S.update_channel === 'dev' ? 'selected' : ''}>Dev (newest features, may have bugs)</option></select></label>

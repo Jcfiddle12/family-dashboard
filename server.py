@@ -2106,7 +2106,7 @@ def _find_update(cfg):
         # Dev also sees Live releases, so whichever is newer wins
         best = max(found, key=lambda m: _version_tuple(str(m["version"])))
         v = str(best["version"])
-        notes = str(best.get("notes") or "")[:1000]
+        notes = str(best.get("notes") or "")[:3000]
         if _version_tuple(v) > _version_tuple(current):
             res.update(available=v, source="online", notes=notes)
             return res, best
