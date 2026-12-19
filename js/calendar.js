@@ -171,7 +171,7 @@ function showEvent(ev){
 }
 function openSheet(html,footer,wide){
   closeFlightMap();
-  $("sheet").className="sheet"+(wide?" wide":"");$("sheet").removeAttribute("data-cardname");$("sheet").removeAttribute("data-hck");
+  $("sheet").className="sheet"+(wide?" wide":"");$("sheet").removeAttribute("data-cardname");$("sheet").removeAttribute("data-hck");$("sheet").removeAttribute("data-sn");
   $("sheet").innerHTML=html+(footer||'<button class="btn close" id="closeSheet">Close</button>');$("modal").hidden=false;
 }
 function isNew(ev){return ev.source&&ev.source.type==="email"&&ev.added&&Date.now()-new Date(ev.added)<172800000}

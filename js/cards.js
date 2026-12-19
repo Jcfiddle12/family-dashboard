@@ -45,3 +45,31 @@ document.addEventListener("click",function(e){
 },true);
 // hold a finger on a card for a moment
 onHold(document,"[data-card]",650,function(c){showCardColor(c.getAttribute("data-card"))},"button,a,input,.fl,[data-ev],[data-day]");
+
+/* ---------- full screen: tap the background of a card to blow it up, for a while ---------- */
+var FULL_SKIP="button,a,input,textarea,select,label,[data-ev],[data-day],[data-un],[data-meal],[data-cdset],[data-hueset],.fl,.htile",fullTimer=null;
+function closeFull(){
+  var c=document.querySelector(".card.card-full");if(!c)return;
+  c.classList.remove("card-full");document.body.classList.remove("has-full");
+  var x=c.querySelector(".full-x");if(x)x.remove();
+  clearTimeout(fullTimer);fullTimer=null;
+}
+function openFull(c){
+  closeFull();
+  c.classList.add("card-full");document.body.classList.add("has-full");
+  var x=document.createElement("button");x.type="button";x.className="full-x";x.setAttribute("aria-label","Close");x.textContent="\u00d7";
+  c.appendChild(x);
+  fullIdle();
+}
+function fullIdle(){clearTimeout(fullTimer);fullTimer=setTimeout(closeFull,120000)}  // goes back on its own after 2 minutes untouched
+document.addEventListener("click",function(e){
+  if(e.target.closest(".full-x")||e.target.id==="fullScrim"){closeFull();return}
+  if(document.body.classList.contains("painting")||!$("modal").hidden)return;
+  var c=e.target.closest("[data-card]");if(!c)return;
+  if(c.classList.contains("card-full")){fullIdle();return}
+  var k=c.getAttribute("data-card");
+  if(k==="calendar"||k==="weather"||e.target.closest(FULL_SKIP))return;
+  openFull(c);
+});
+document.addEventListener("pointerdown",function(e){if(e.target.closest(".card-full"))fullIdle()});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")closeFull()});

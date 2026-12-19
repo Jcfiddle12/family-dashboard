@@ -122,6 +122,9 @@ Travel days     Events over more than one full day show as one bar.
 Weather alerts  National Weather Service warnings show above the calendar.
 Snap back       After a few minutes untouched, the screen returns to this
                 month (Settings, Screen).
+Full screen     Tap the background of a side card to fill the screen with
+                it. Tap the X or outside it to go back; it also goes back
+                by itself after 2 minutes.
 Card colors     Tap the paint button then a card, or hold a card, to set its
                 color. Every color row has a rainbow button for any color.
 Light or dark   Follows the tablet's own setting.
@@ -153,6 +156,10 @@ phone.
 Rooms are tiles filled with their lights' colors. Tap to turn a room on or
 off; hold for brightness, white, color and scenes. Scroll down to Bulbs to
 control each light. Off or unreachable lights turn grey but keep their spot.
+Sensors: motion sensors show recent motion, temperature and battery; tap
+one to turn it on or off (while off, its motion automations don't run).
+Switches show when they were last used and their battery; change what
+their buttons do in the Hue app. Hold any sensor for details.
 Tip: give the bridge and the tablet fixed addresses in your router.
 
 

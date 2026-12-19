@@ -21,7 +21,7 @@ function demoEvents(rs,re){
   at(3,16,0,45,"Hair appointment",'Sam');
   at(5,19,0,120,"Book club",'Sam',"Sarah's place");
   all(15,3,"Fredericksburg cabin",'Family');
-  at(6,19,0,150,"Dinner with the Millers",'Alex',"Lucia, Dallas");at(6,19,0,150,"Dinner with the Millers",'Sam');
+  at(6,19,0,150,"Dinner with the Millers",'Alex',"Lucia, Downtown");at(6,19,0,150,"Dinner with the Millers",'Sam');
   at(0,11,0,90,"Brunch",'Shared');
   at(6,13,0,240,"Friends over for dinner",'Shared',"Home");
   all(12,1,"Christmas Eve",'US Holidays');all(13,1,"Christmas Day",'US Holidays');all(19,1,"New Year's Eve",'US Holidays');all(20,1,"New Year's Day",'US Holidays');
@@ -54,11 +54,17 @@ var demoHue={paired:true,bridge_ip:"192.168.1.20",chosen:[],
   {id:"2",name:"Kitchen",type:"Room",on:true,all_on:false,bri:140,lights:["5","6","7"],can_color:true,can_ct:true,scenes:[{id:"s5",name:"Bright"},{id:"s6",name:"Concentrate"}]},
   {id:"3",name:"Bedroom",type:"Room",on:false,all_on:false,bri:90,lights:["8","9"],can_color:true,can_ct:true,scenes:[{id:"s7",name:"Relax"},{id:"s8",name:"Nightlight"}]},
   {id:"4",name:"Office",type:"Room",on:false,all_on:false,bri:254,lights:["10","11"],can_color:false,can_ct:true,scenes:[{id:"s9",name:"Energize"}]},
-  {id:"5",name:"Downstairs",type:"Zone",on:true,all_on:false,bri:170,lights:["1","2","3","4","5","6","7"],can_color:true,can_ct:true,scenes:[]}]};
+  {id:"5",name:"Downstairs",type:"Zone",on:true,all_on:false,bri:170,lights:["1","2","3","4","5","6","7"],can_color:true,can_ct:true,scenes:[]}],
+  sensors:[
+    {id:"21",name:"Hallway sensor",kind:"motion",on:true,reachable:true,battery:86,motion:false,last:new Date(Date.now()-4*6e4).toISOString(),temp_f:69,lux:120,dark:false},
+    {id:"24",name:"Front door sensor",kind:"motion",on:false,reachable:true,battery:64,motion:false,last:new Date(Date.now()-26*36e5).toISOString(),temp_f:51,lux:3,dark:true},
+    {id:"27",name:"Garage sensor",kind:"motion",on:true,reachable:true,battery:12,motion:true,last:new Date(Date.now()-2e4).toISOString(),temp_f:58,lux:40,dark:false},
+    {id:"30",name:"Kitchen dimmer",kind:"switch",on:true,reachable:true,battery:71,last:new Date(Date.now()-95*6e4).toISOString()},
+    {id:"31",name:"Bedroom tap switch",kind:"switch",on:true,reachable:true,battery:null,last:new Date(Date.now()-11*36e5).toISOString()}]};
 (function(){var by={};demoHue.bulbs.forEach(function(b){by[b.id]=b});demoHue.rooms.forEach(function(r){var on=r.lights.map(function(i){return by[i]}).filter(function(b){return b.on});
   if(on.length){var a=[0,0,0];on.forEach(function(b){for(var i=0;i<3;i++)a[i]+=parseInt(b.color.substr(1+i*2,2),16)});r.color="#"+a.map(function(v){return ("0"+Math.round(v/on.length).toString(16)).slice(-2)}).join("")}else r.color="#ffd59a"})})();
-var demoAlerts=[{id:"demo-wind",event:"Wind Advisory",severity:"Moderate",headline:"Wind Advisory issued for Tarrant County",ends:new Date(Date.now()+5*36e5).toISOString(),sender:"NWS Fort Worth TX",
-  description:"* WHAT...South winds 20 to 30 mph with gusts up to 45 mph.\n\n* WHERE...Tarrant and Dallas counties.\n\n* IMPACTS...Gusty winds could blow around unsecured objects.",instruction:"Use extra caution when driving, especially in high profile vehicles. Secure outdoor objects."}];
+var demoAlerts=[{id:"demo-wind",event:"Wind Advisory",severity:"Moderate",headline:"Wind Advisory issued for Travis County",ends:new Date(Date.now()+5*36e5).toISOString(),sender:"NWS Austin/San Antonio TX",
+  description:"* WHAT...South winds 20 to 30 mph with gusts up to 45 mph.\n\n* WHERE...Travis and Williamson counties.\n\n* IMPACTS...Gusty winds could blow around unsecured objects.",instruction:"Use extra caution when driving, especially in high profile vehicles. Secure outdoor objects."}];
 var demoOverrides={"Family|e-Fredericksburg cabin-15":{filters:["Trips"]},"Sam|e-Hair appointment-3":{filters:["Appointments"]}};
 var demoFeedsOn=["Family","Alex","Alex Work","Sam","Shared","US Holidays"];
 var demoFamily=[],demoLog=[],demoSeq=1;
@@ -109,6 +115,7 @@ var api={
     if(!DEMO)return post("/api/hue/light/"+id,b);
     return Promise.resolve({ok:true});
   },
+  hueSensor:function(id,b){if(!DEMO)return post("/api/hue/sensor/"+id,b);return Promise.resolve({ok:true})},
   hueAllOff:function(){if(!DEMO)return post("/api/hue/all-off",{});return Promise.resolve({ok:true})},
   huePair:function(ip){if(!DEMO)return post("/api/hue/pair",{ip:ip});demoHue.paired=true;return Promise.resolve({ok:true})},
   hueRooms:function(ids){if(!DEMO)return post("/api/hue/rooms",{rooms:ids});demoHue.chosen=ids;return api.hue()},
@@ -344,14 +351,14 @@ function demoWeather(){
 }
 function demoFlights(){
   var H={lat:30.267,lon:-97.743};
-  var AP={DFW:[32.8998,-97.0403,"Dallas-Fort Worth"],ORD:[41.9742,-87.9073,"Chicago"],HOU:[29.6454,-95.2789,"Houston"],DAL:[32.8471,-96.8518,"Dallas"],MAF:[31.9425,-102.2019,"Midland"],IAH:[29.9902,-95.3368,"Houston"],DEN:[39.8561,-104.6737,"Denver"],MEM:[35.0424,-89.9767,"Memphis"],AFW:[32.9876,-97.3188,"Fort Worth"],LAX:[33.9416,-118.4085,"Los Angeles"],ATL:[33.6407,-84.4277,"Atlanta"],PHX:[33.4342,-112.0116,"Phoenix"],AUS:[30.1975,-97.6664,"Austin"],MCO:[28.4312,-81.3081,"Orlando"],SEA:[47.4502,-122.3088,"Seattle"]};
+  var AP={ORD:[41.9742,-87.9073,"Chicago"],HOU:[29.6454,-95.2789,"Houston"],SAT:[29.5337,-98.4698,"San Antonio"],MAF:[31.9425,-102.2019,"Midland"],IAH:[29.9902,-95.3368,"Houston"],DEN:[39.8561,-104.6737,"Denver"],MEM:[35.0424,-89.9767,"Memphis"],LAX:[33.9416,-118.4085,"Los Angeles"],ATL:[33.6407,-84.4277,"Atlanta"],PHX:[33.4342,-112.0116,"Phoenix"],AUS:[30.1975,-97.6664,"Austin"],MCO:[28.4312,-81.3081,"Orlando"],SEA:[47.4502,-122.3088,"Seattle"]};
   function F(cs,al,fr,to,type,reg,alt,rate,kt,dlat,dlon,trk){var a=AP[fr],b=AP[to],lat=H.lat+dlat,lon=H.lon+dlon;var dist=milesBetween(H.lat,H.lon,lat,lon);
     return {hex:cs.toLowerCase().slice(0,6),callsign:cs,airline:al,from:fr,to:to,from_city:a[2],to_city:b[2],from_lat:a[0],from_lon:a[1],to_lat:b[0],to_lon:b[1],type:type,reg:reg,alt:alt,rate:rate,trend:rate>300?"up":rate<-300?"down":"level",speed:kt,lat:lat,lon:lon,track:trk,dist:Math.round(dist*10)/10,dir:compass((Math.atan2(dlon*Math.cos(H.lat*Math.PI/180),dlat)*180/Math.PI+360)%360),squawk:"4521"}}
-  var list=[F("AAL2417","American Airlines","DFW","ORD","A321","N123AA",6200,1800,248,0.02,0.03,32),F("SWA1882","Southwest Airlines","HOU","DAL","737 MAX 8","N8710M",4800,-900,210,-0.01,0.07,20),
-    F("ENY3561","Envoy Air","MAF","DFW","E175","N401YX",3100,-1100,180,0.01,-0.08,88),F("UAL1209","United Airlines","IAH","DEN","737-900","N37470",34000,0,452,-0.11,0.02,318),
-    F("FDX1406","FedEx","MEM","AFW","767-300","N119FE",8900,-1200,262,0.1,-0.07,268),F("AAL1105","American Airlines","LAX","DFW","A321neo","N400AN",7800,-1500,255,-0.06,-0.1,72),
-    F("DAL2234","Delta Air Lines","ATL","PHX","A220-300","N301DU",37000,0,470,0.12,0.06,282),F("AAL2890","American Airlines","DFW","AUS","737-800","N905NN",9200,2100,280,-0.09,0.08,165),
-    F("SKW3302","SkyWest Airlines","DEN","DFW","CRJ-900","N804SK",11000,-1400,300,0.13,-0.02,140),F("ASA672","Alaska Airlines","SEA","MCO","737 MAX 9","N915AK",36000,0,480,0.07,0.12,118)];
+  var list=[F("AAL2417","American Airlines","AUS","ORD","A321","N123AA",6200,1800,248,0.02,0.03,32),F("SWA1882","Southwest Airlines","HOU","SAT","737 MAX 8","N8710M",4800,-900,210,-0.01,0.07,20),
+    F("ENY3561","Envoy Air","MAF","AUS","E175","N401YX",3100,-1100,180,0.01,-0.08,88),F("UAL1209","United Airlines","IAH","DEN","737-900","N37470",34000,0,452,-0.11,0.02,318),
+    F("FDX1406","FedEx","MEM","AUS","767-300","N119FE",8900,-1200,262,0.1,-0.07,268),F("AAL1105","American Airlines","LAX","AUS","A321neo","N400AN",7800,-1500,255,-0.06,-0.1,72),
+    F("DAL2234","Delta Air Lines","ATL","PHX","A220-300","N301DU",37000,0,470,0.12,0.06,282),F("AAL2890","American Airlines","AUS","PHX","737-800","N905NN",9200,2100,280,-0.09,0.08,165),
+    F("SKW3302","SkyWest Airlines","DEN","AUS","CRJ-900","N804SK",11000,-1400,300,0.13,-0.02,140),F("ASA672","Alaska Airlines","SEA","MCO","737 MAX 9","N915AK",36000,0,480,0.07,0.12,118)];
   list.sort(function(a,b){return a.dist-b.dist});
   return {total:12,home:H,flights:list};
 }

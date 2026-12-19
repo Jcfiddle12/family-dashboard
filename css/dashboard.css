@@ -66,6 +66,11 @@ button{font:inherit;color:inherit}
 .htile .hn{font-size:16px;font-weight:700;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .htile .hs{font-size:13px;font-weight:600;opacity:.85}
 .htile .hb{position:absolute;left:0;bottom:0;height:4px;background:currentColor;opacity:.45;border-radius:0 4px 0 0}
+.htile.sens{background:var(--panel2);color:var(--ink);border-color:var(--line)}
+.htile.sens.live{background:#2fbf71;color:#08210f;border-color:transparent}
+.htile.sens .sic{font-style:normal;margin-right:6px;opacity:.7}
+.htile .lowb{color:#ff9f0a;font-weight:700}
+.htile.sens.live .lowb{color:#5a2a00}
 .htile.off{background:var(--panel2);color:var(--muted);border-color:var(--line)}
 .htile:active{transform:scale(.97)}
 .hue-tip{font-size:12px;color:var(--muted);margin:12px 0 2px;text-align:center}
@@ -361,6 +366,21 @@ body.night .dv-meta .who{filter:brightness(1.25)}
 .cal.has-alert .inbox-btn{top:82px}
 .al-body{white-space:pre-wrap;font-size:15px;line-height:1.45;max-height:46vh;overflow-y:auto;margin-top:10px}
 #bugBtn[hidden]{display:none}
+/* a card blown up to full screen */
+#fullScrim{display:none}
+body.has-full #fullScrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:39}
+.card.card-full{position:fixed!important;inset:16px;z-index:40;max-height:none!important;height:auto!important;width:auto!important;margin:0!important;animation:fullIn .18s ease-out;overflow:auto}
+.card.card-full>*:not(.full-x){zoom:1.45}
+.card.card-full{padding-right:84px!important}
+.card.clock.card-full,.card.w-countdown.card-full,.card.w-world.card-full{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding-right:inherit!important}
+.card.clock.card-full>*:not(.full-x){zoom:3}
+.card.w-countdown.card-full>*:not(.full-x){zoom:2.2}
+.card.w-world.card-full>*:not(.full-x){zoom:1.9;width:min(560px,40vw)}
+.card.card-full .hgrid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.card.card-full .hl{max-height:none!important;overflow:visible!important}
+@keyframes fullIn{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
+.full-x{position:fixed;top:28px;right:28px;width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font-size:30px;line-height:1;cursor:pointer;z-index:2}
+@media (prefers-reduced-motion:reduce){.card.card-full{animation:none}}
 .bug-sub{color:var(--muted);font-size:15px;margin:0 0 12px}
 .bug-qr{background:#fff;border-radius:16px;padding:10px;width:min(420px,70vw);margin:6px auto 12px}
 .bug-qr svg{display:block;width:100%;height:auto}

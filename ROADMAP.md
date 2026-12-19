@@ -4,7 +4,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
 | Dev build | Date | Item | Status |
 |---|---|---|---|
-| 1.4.1 | Sun Dec 20 | Code cleanup + Report a problem + Health check light | In progress on next (cleanup and Report a problem done, health check light to build) |
+| 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | In progress on next (everything but the health check light is done) |
 | 1.4.2 | Sun Dec 27 | Overlap warnings | Planned |
 | 1.4.3 | Sun Jan 3 | Text size and evening dimming | Planned |
 | 1.4.4 | Sun Jan 10 | Morning briefing (optional) | Planned |
@@ -16,7 +16,9 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
 The Dev build first published as "1.5" is retired: its changes (What's new popup, patch notes in Settings) ship in 1.4.1.
 
-### 1.4.1: Code cleanup + Report a problem + Health check light
+### 1.4.1: Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light
+- **Full screen widgets (done):** tap the background of a side card to fill the screen with it; X, a tap outside or 2 idle minutes go back. Weather keeps its forecast tap; the calendar doesn't expand.
+- **Hue sensors (done):** a Sensors section in the Lights widget; motion sensors can be turned on or off, switches show info only; lights not in a room are shown.
 - **Report a problem (done, Dev builds only):** a bug button on the toolbar makes a QR code that opens a filled-in GitHub issue on a phone; names, links and email addresses are taken out; a copy stays on the tablet. Hidden on Live builds.
 - **Cleanup (done):** shared helpers for data files, press and hold, filters and the Inbox count; one place decides what only the tablet may open (the email test endpoint is now tablet-only too); unused styles, translations and code removed; clean default settings; shorter README.
 - **Health check light:** a small dot in the toolbar that stays hidden while everything works and turns amber when something stops: a calendar that can't refresh, the email inbox (sign-in or connection), weather, flights, the Hue bridge, or the update check. Tap it for a list of what's wrong, since when, and what to try.

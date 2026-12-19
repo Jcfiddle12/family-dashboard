@@ -1824,7 +1824,67 @@ def hue_status():
                       "can_color": any(lights[i]["can_color"] for i in ids), "can_ct": any(lights[i]["can_ct"] for i in ids),
                       "scenes": sorted(scenes.get(gid, []), key=lambda x: x["name"])})
     chosen = h.get("rooms") or []
-    return {"paired": True, "bridge_ip": h.get("bridge_ip"), "chosen": chosen, "rooms": rooms, "bulbs": list(lights.values())}
+    sensors = []
+    try:
+        sensors = _hue_sensors(_hue_call("GET", "/api/%s/sensors" % u) or {})
+    except HueError:
+        pass
+    return {"paired": True, "bridge_ip": h.get("bridge_ip"), "chosen": chosen, "rooms": rooms,
+            "bulbs": list(lights.values()), "sensors": sensors}
+
+
+MOTION_TYPES = ("ZLLPresence",)
+SWITCH_TYPES = ("ZLLSwitch", "ZGPSwitch", "ZLLRelativeRotary")
+
+
+def _hue_time(v):
+    """The bridge reports times in UTC without a zone; 'none' means never."""
+    return v + "Z" if isinstance(v, str) and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d", v) else None
+
+
+def _hue_sensors(raw):
+    """Motion sensors (with the temperature and light level from the same device) and switches.
+    The bridge lists one motion sensor as three separate sensors; they share the start of uniqueid."""
+    if not isinstance(raw, dict):
+        return []
+    by_device = {}
+    for sid, x in raw.items():
+        dev = str(x.get("uniqueid") or "").split("-")[0]
+        if dev:
+            by_device.setdefault(dev, {})[x.get("type")] = x
+    out = []
+    for sid, x in raw.items():
+        t, cf, st = x.get("type"), x.get("config") or {}, x.get("state") or {}
+        if t not in MOTION_TYPES + SWITCH_TYPES:
+            continue
+        item = {"id": sid, "name": x.get("name", "Sensor"), "kind": "motion" if t in MOTION_TYPES else "switch",
+                "on": cf.get("on", True) is not False, "reachable": cf.get("reachable", True) is not False,
+                "battery": cf.get("battery") if isinstance(cf.get("battery"), int) else None,
+                "last": _hue_time(st.get("lastupdated"))}
+        if item["kind"] == "motion":
+            item["motion"] = bool(st.get("presence"))
+            mates = by_device.get(str(x.get("uniqueid") or "").split("-")[0], {})
+            tmp = (mates.get("ZLLTemperature") or {}).get("state") or {}
+            if isinstance(tmp.get("temperature"), (int, float)):
+                item["temp_f"] = round(tmp["temperature"] / 100 * 9 / 5 + 32)
+            lvl = (mates.get("ZLLLightLevel") or {}).get("state") or {}
+            if isinstance(lvl.get("lightlevel"), (int, float)):
+                item["lux"] = round(10 ** ((lvl["lightlevel"] - 1) / 10000))
+                item["dark"] = bool(lvl.get("dark"))
+        out.append(item)
+    return sorted(out, key=lambda i: (i["kind"] != "motion", i["name"].lower()))
+
+
+def hue_set_sensor(sid, body):
+    """Turns a motion sensor on or off, like the switch in the Hue app. While it's off, its
+    motion automations don't run. Only motion sensors can be switched."""
+    h = _hue_cfg()
+    if not h.get("username"):
+        raise HueError("No Hue Bridge yet.")
+    x = _hue_call("GET", "/api/%s/sensors/%s" % (h["username"], sid))
+    if not isinstance(x, dict) or x.get("type") not in MOTION_TYPES:
+        raise HueError("Only motion sensors can be turned on or off.")
+    return _hue_put("/api/%s/sensors/%s/config" % (h["username"], sid), {"on": bool(body.get("on"))})
 
 
 def _hue_action(body):
@@ -2767,6 +2827,9 @@ class Handler(SimpleHTTPRequestHandler):
                 m = re.fullmatch(r"/api/hue/light/(\d+)", path)
                 if m:
                     return self.send_json(hue_set_light(m.group(1), body))
+                m = re.fullmatch(r"/api/hue/sensor/(\d+)", path)
+                if m:
+                    return self.send_json(hue_set_sensor(m.group(1), body))
             except HueError as e:
                 return self.send_json({"error": str(e)}, 502)
             return self.send_json({"error": "not found"}, 404)
