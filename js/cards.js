@@ -43,14 +43,5 @@ document.addEventListener("click",function(e){
   var c=e.target.closest("[data-card]");if(!c)return;
   e.preventDefault();e.stopPropagation();showCardColor(c.getAttribute("data-card"));
 },true);
-(function(){ // hold a finger on a card for a moment
-  var t=null,sx=0,sy=0,fired=false;
-  document.addEventListener("pointerdown",function(e){
-    var c=e.target.closest("[data-card]");if(!c||e.target.closest("button,a,input,.fl,[data-ev],[data-day]"))return;
-    sx=e.clientX;sy=e.clientY;fired=false;clearTimeout(t);
-    t=setTimeout(function(){fired=true;showCardColor(c.getAttribute("data-card"))},650);
-  });
-  document.addEventListener("pointermove",function(e){if(t&&(Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10)){clearTimeout(t);t=null}});
-  ["pointerup","pointercancel"].forEach(function(n){document.addEventListener(n,function(){clearTimeout(t);t=null})});
-  document.addEventListener("click",function(e){if(fired){fired=false;e.stopPropagation();e.preventDefault()}},true);
-})();
+// hold a finger on a card for a moment
+onHold(document,"[data-card]",650,function(c){showCardColor(c.getAttribute("data-card"))},"button,a,input,.fl,[data-ev],[data-day]");

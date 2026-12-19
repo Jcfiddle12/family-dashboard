@@ -1,0 +1,45 @@
+# Roadmap: Dec 20, 2026 to Jan 10, 2027
+
+Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
+
+| Dev build | Date | Item | Status |
+|---|---|---|---|
+| 1.4.1 | Sun Dec 20 | Code cleanup + Health check light | Planned |
+| 1.4.2 | Sun Dec 27 | Overlap warnings | Planned |
+| 1.4.3 | Sun Jan 3 | Text size and evening dimming | Planned |
+| 1.4.4 | Sun Jan 10 | Morning briefing (optional) | Planned |
+
+## The items
+
+The Dev build first published as "1.5" is retired: its changes (What's new popup, patch notes in Settings) ship in 1.4.1.
+
+### 1.4.1: Code cleanup + Health check light
+- **Cleanup (already done, ready, waiting to be pushed):** shared helpers for data files, press and hold, filters and the Inbox count; one place decides what only the tablet may open (the email test endpoint is now tablet-only too); unused styles, translations and code removed; clean default settings; shorter README.
+- **Health check light:** a small dot in the toolbar that stays hidden while everything works and turns amber when something stops: a calendar that can't refresh, the email inbox (sign-in or connection), weather, flights, the Hue bridge, or the update check. Tap it for a list of what's wrong, since when, and what to try.
+- Done when: unplugging the network or breaking a calendar link turns the light amber within a few minutes, and it clears by itself when fixed.
+
+### 1.4.2: Overlap warnings
+- When one person has two timed events at the same time, both get a small warning mark in day view and the day gets a mark in month view. Tapping either event shows "Overlaps with ...".
+- Ignores all-day events, quiet calendars, Everyone events, and duplicates that are already merged into one.
+- On by default; a switch in Settings, Screen turns it off.
+- Done when: two overlapping events for the same person show the mark, and the same times for two different people don't.
+
+### 1.4.3: Text size and evening dimming
+- **Text size:** a slider in Settings, Screen (smaller to larger) that scales the whole dashboard; layout stays tidy at every step.
+- **Evening dimming:** instead of switching straight to night mode, the screen eases down over the hour before night mode starts. Settings, Screen has an on/off switch.
+- Done when: the slider changes text size live on the tablet, and the screen dims smoothly from 9:30 PM to 10:30 PM with the default night hours.
+
+### 1.4.4: Morning briefing (optional)
+- Off by default; a switch in Settings, Screen.
+- When on: the first wake after night mode ends shows a full-screen card with a greeting, today's weather (high, low, rain chance), today's events, tonight's dinner and any weather alert. Tap Got it! or wait 2 minutes to close it. Shows once a day.
+- Done when: with the switch on, the first tap after 6:30 AM shows the briefing once, and with it off nothing changes.
+
+## How builds move
+
+1. **Dev builds are automatic.** Every Sunday the next Planned item is built, tested and pushed to `dev` as the next 1.5.x number (1.4.1, 1.4.2, ...), with patch notes in CHANGELOG.md.
+2. **Live builds only move when JC gives the green light.** Live stays on 1.4 until then; nothing is promoted on a schedule. When JC approves a Dev build, it becomes the next Live version.
+3. **To report a problem:** open an issue on GitHub (Issues, New issue) with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes open issues before starting a new item.
+4. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
+
+## Not scheduled (not picked this round)
+Phone page, email confirmations, chore chart, birthdays list, lights follow night mode, photo frame, leave-by times.

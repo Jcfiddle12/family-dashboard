@@ -21,8 +21,7 @@ function loadEvents(force){
 function eventsOn(day){
   var ds=startOfDay(day),de=addDays(ds,1);
   return events.filter(function(e){
-    if(e.cals.every(function(c){return hidden.indexOf(c.name)>=0}))return false;
-    if(activeFilters.length&&!e.filters.some(function(n){return activeFilters.indexOf(n)>=0}))return false;
+    if(calHidden(e)||!passesFilters(e))return false;
     if(e.allDay)return e.s<de&&e.e>ds;
     return (e.s<de&&e.e>ds)||(+e.s===+e.e&&e.s>=ds&&e.s<de);
   }).sort(function(a,b){return (a.quiet-b.quiet)||(b.allDay-a.allDay)||(a.s-b.s)});
@@ -114,10 +113,7 @@ function render(){
       var ws=addDays(gs,w*7),we=addDays(ws,7);
       // multi-day all-day events (trips, vacations) become one bar across the week
       var spans=events.filter(function(e){
-        if(!e.allDay||e.quiet||Math.round((e.e-e.s)/864e5)<2||!(e.s<we&&e.e>ws))return false;
-        if(e.cals.every(function(c2){return hidden.indexOf(c2.name)>=0}))return false;
-        if(activeFilters.length&&!e.filters.some(function(n){return activeFilters.indexOf(n)>=0}))return false;
-        return true;
+        return e.allDay&&!e.quiet&&Math.round((e.e-e.s)/864e5)>=2&&e.s<we&&e.e>ws&&!calHidden(e)&&passesFilters(e);
       }).sort(function(a,b){return (a.s-b.s)||((b.e-b.s)-(a.e-a.s))});
       var lanes=[],placed=[];
       spans.forEach(function(e){
@@ -250,7 +246,7 @@ function loadInbox(){
     if(looks.length)toast("An email needs a look. Tap Inbox.");
     else if(added.length)toast("New from email: "+cleanSubj(added[0].subject));
     if(added.length)loadEvents();
-    var n=inboxLog.filter(function(l){return NEEDS_LOOK.indexOf(l.status)>=0}).length;
+    var n=lookCount();
     $("inboxCount").textContent=n;$("inboxCount").hidden=!n;
     if(!$("drawer").hidden&&drawerTab==="look")renderDrawer();
     renderNotice();

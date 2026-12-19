@@ -30,6 +30,21 @@ var syncStatus = {cal:"", wx:"", fl:""};
 
 /* ---------- helpers ---------- */
 function $(id){return document.getElementById(id)}
+/* press and hold: fn(el) runs after ms on an element matching sel inside root.
+   Moving a finger cancels it, and the tap that ends a hold doesn't count as a tap. */
+function onHold(root,sel,ms,fn,skip){
+  var t=null,sx=0,sy=0,fired=false;
+  function stop(){clearTimeout(t);t=null}
+  root.addEventListener("pointerdown",function(e){
+    var el=e.target.closest(sel);if(!el||(skip&&e.target.closest(skip)))return;
+    sx=e.clientX;sy=e.clientY;fired=false;stop();
+    t=setTimeout(function(){t=null;fired=true;fn(el)},ms);
+  });
+  root.addEventListener("pointermove",function(e){if(t&&(Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10))stop()});
+  ["pointerup","pointercancel","pointerleave"].forEach(function(n){root.addEventListener(n,stop)});
+  root.addEventListener("click",function(e){if(fired){fired=false;e.stopPropagation();e.preventDefault()}},true);
+  root.addEventListener("contextmenu",function(e){if(e.target.closest(sel))e.preventDefault()});
+}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function startOfDay(d){var x=new Date(d);x.setHours(0,0,0,0);return x}
 function addDays(d,n){var x=new Date(d);x.setDate(x.getDate()+n);return x}
@@ -43,6 +58,9 @@ var DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 var DOWL=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 function loadPref(k,d){try{var v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}}
 function savePref(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function calHidden(e){return e.cals.every(function(c){return hidden.indexOf(c.name)>=0})}
+function passesFilters(e){return !activeFilters.length||e.filters.some(function(n){return activeFilters.indexOf(n)>=0})}
+function lookCount(){return inboxLog.filter(function(l){return NEEDS_LOOK.indexOf(l.status)>=0}).length}
 function loadHidden(){try{return JSON.parse(localStorage.getItem("fd_hidden")||"[]")}catch(e){return []}}
 function getJSON(url){return fetch(url,{cache:"no-store"}).then(function(r){if(!r.ok)return r.json().catch(function(){return {}}).then(function(j){throw new Error(j.error||("HTTP "+r.status))});return r.json()})}
 function setStatus(){var parts=[syncStatus.cal,syncStatus.wx,syncStatus.fl].filter(Boolean);$("status").textContent=parts.join("   ")}

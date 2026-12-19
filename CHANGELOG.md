@@ -1,12 +1,16 @@
 # Patch notes
 
-Newest first. Live builds are on the `live` branch, Dev builds on the `dev` branch. Every zip is in the `builds` folder.
+Newest first. Live builds (1.4, 1.5, ...) are on the `live` branch. Dev builds (1.4.1, 1.4.2, ...) are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
 
-## 1.5 (Dev)
-- Start of the Dev channel.
+## 1.4.1 (Dev, Dec 20, 2026)
 - Patch notes: when an update is waiting, Settings, Updates and backups shows what's new in it before you install.
 - After an update installs, the dashboard shows a What's new popup with the patch notes. Tap Got it! to close it; it only shows once.
-- New features land here first, then move to Live once they have been tested.
+- A Dev build running with the channel set to Live no longer shows the update dot or switches back to Live on its own.
+- Code cleanup: shared helpers, one place for what only the tablet may open (the email test endpoint is now tablet-only), unused code and styles removed, clean default settings, shorter README.
+- (Health check light: added by the Sunday build.)
+
+## 1.5 (retired)
+- Published briefly as the start of the Dev channel. Its changes are in 1.4.1.
 
 ## 1.4 (Live)
 - Updates now come from GitHub. The dashboard checks once a day and puts an orange dot on the Settings gear when a new version is out.

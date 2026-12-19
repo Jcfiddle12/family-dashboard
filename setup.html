@@ -501,8 +501,7 @@ async function saveSettings() {
   }
   const btn = $('next'); btn.disabled = true; btn.textContent = 'Saving...';
   try {
-    const r = await api.save(payload());
-    if (!r.ok) throw new Error((r.errors || ['Could not save.']).join(' '));
+    await saveAll();
     if (boardDirty && B) { await api.saveBoard({ layout: B.layout.filter(Boolean), world: B.world }); }
     dirty = false; boardDirty = false;
     $('stepNote').innerHTML = '<span class="saved">Saved. The dashboard picks this up right away.</span>';
@@ -545,8 +544,7 @@ $('next').onclick = async () => {
   if (step < STEPS.length - 1) { step++; draw(); return; }
   const btn = $('next'); btn.disabled = true; btn.textContent = 'Saving...';
   try {
-    const r = await api.save(payload());
-    if (!r.ok) throw new Error((r.errors || ['Could not save.']).join(' '));
+    await saveAll();
     btn.textContent = 'Saved';
     location.href = DEMO ? 'dashboard.html' + (location.search || '?demo=1') : '/';
   } catch (e) { $('saveErr').innerHTML = `<div class="err">${esc(e.message)}</div>`; btn.disabled = false; btn.textContent = 'Save and open dashboard'; }
@@ -555,6 +553,10 @@ function showErr(t) {
   let el = document.querySelector('#step .err');
   if (!el) { el = document.createElement('div'); el.className = 'err'; $('step').appendChild(el); }
   el.textContent = t; el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+async function saveAll() {
+  const r = await api.save(payload());
+  if (!r.ok) throw new Error((r.errors || ['Could not save.']).join(' '));
 }
 function payload() {
   const b = JSON.parse(JSON.stringify(S));
@@ -694,10 +696,6 @@ api.load().catch(() => { DEMO = true; return sample(); }).then(cfg => {
   S.flights = Object.assign({ radius_miles: 10 }, S.flights || {});
   S.night_dim = Object.assign({ enabled: true, start: '22:30', end: '06:30' }, S.night_dim || {});
   if (!S.timezone) S.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-  if (firstRun && S.people.some(p => (p.emails || []).some(m => /your\.personal|sams\.email|example/.test(m)))) {
-    S.people.forEach(p => { p.emails = (p.emails || []).filter(m => !/your\.personal|sams\.email/.test(m)); });
-  }
-  if (firstRun && /your\.family\.dashboard/.test(S.email_inbox.username)) S.email_inbox.username = '';
   S.calendars = S.calendars.filter(c => c.source === 'dashboard' || c.ics);
   $('demoTag').hidden = !DEMO;
   if (DEMO) { try { S.language = localStorage.getItem('fd_lang') || S.language; } catch (_) {} }

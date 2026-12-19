@@ -67,7 +67,7 @@ function loadUpNext(){
 }
 function renderUpNext(){
   var now=new Date(),list=upnextEvents.filter(function(e){
-    if(e.cals.every(function(c){return hidden.indexOf(c.name)>=0}))return false;
+    if(calHidden(e))return false;
     return e.allDay?e.e>startOfDay(now):e.e>now;
   }).sort(function(a,b){return (a.s-b.s)||(b.allDay-a.allDay)}).slice(0,12);
   if(!list.length){$("unList").innerHTML='<div class="empty-w">Nothing in the next two weeks.</div>';return}
@@ -227,20 +227,11 @@ function hueApply(kind,id,body){
 }
 function hueSendSoon(kind,id,body){clearTimeout(hueSendSoon._t);hueSendSoon._t=setTimeout(function(){hueApply(kind,id,body)},140)}
 /* tap = switch, hold = adjust */
+onHold($("hueList"),".htile",500,function(tile){showHueControl(tile.getAttribute("data-ht"),tile.getAttribute("data-hid"))});
 (function(){
-  var t=null,fired=false,sx=0,sy=0;
-  $("hueList").addEventListener("pointerdown",function(e){
-    var tile=e.target.closest(".htile");if(!tile)return;
-    sx=e.clientX;sy=e.clientY;fired=false;clearTimeout(t);
-    t=setTimeout(function(){t=null;fired=true;showHueControl(tile.getAttribute("data-ht"),tile.getAttribute("data-hid"))},500);
-  });
-  $("hueList").addEventListener("pointermove",function(e){if(t&&(Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10)){clearTimeout(t);t=null}});
-  ["pointerup","pointercancel","pointerleave"].forEach(function(n){$("hueList").addEventListener(n,function(){clearTimeout(t);t=null})});
-  $("hueList").addEventListener("contextmenu",function(e){if(e.target.closest(".htile"))e.preventDefault()});
   $("hueList").addEventListener("click",function(e){
     if(e.target.closest("[data-hueset]")){showCardColor("hue");return}
     var tile=e.target.closest(".htile");if(!tile)return;
-    if(fired){fired=false;return}
     if(tile.getAttribute("aria-disabled")==="true"){toast("That light is unreachable. Check that it's switched on at the wall.");return}
     var kind=tile.getAttribute("data-ht"),id=tile.getAttribute("data-hid"),o=kind==="room"?hueRoom(id):hueBulb(id);
     if(o)hueApply(kind,id,{on:!o.on});

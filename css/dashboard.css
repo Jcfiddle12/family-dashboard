@@ -26,7 +26,6 @@ button{font:inherit;color:inherit}
 .side>.card[hidden]{display:none!important}
 .whead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .wbtn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:600;font-size:15px;cursor:pointer}
-.wcount{font-size:13px;color:var(--muted)}
 .wfoot{font-size:12px;color:var(--muted);margin-top:8px}
 .wrow{display:flex;gap:8px;margin-top:10px}
 .wrow .wbtn{flex:1}
@@ -233,7 +232,6 @@ body.painting .card *{pointer-events:none}
 .tints button{width:56px;height:56px;border-radius:16px;border:3px solid var(--line);cursor:pointer}
 .tints button[aria-pressed=true]{border-color:var(--ink)}
 .tints button.def{width:auto;padding:0 16px;background:var(--panel)!important;font-weight:600;font-size:14px}
-.card-prev{margin-top:14px;border-radius:16px;border:1px solid var(--line);padding:16px 18px;font-size:15px;color:var(--muted)}
 .calpick .chip svg{width:16px;height:16px;transition:transform .15s}
 .calpick .chip[aria-expanded=true] svg{transform:rotate(180deg)}
 .calpick .chip .n{color:var(--muted);font-weight:500}
@@ -254,7 +252,6 @@ body.painting .card *{pointer-events:none}
 .chip.off{opacity:.45}
 .chip.off i{background:transparent!important;box-shadow:inset 0 0 0 2px var(--muted)}
 .legend .sep{width:1px;align-self:stretch;background:var(--line);margin:4px 4px}
-.legend .lg{align-self:center;font-size:13px;font-weight:600;color:var(--muted);margin-right:-2px}
 .chip.person{font-weight:700}
 .ev .who{margin-left:auto;font-weight:700;color:var(--c);filter:brightness(.8)}
 body.night .ev .who{filter:brightness(1.25)}
@@ -266,25 +263,6 @@ body.night .ev .who{filter:brightness(1.25)}
 .chip em{font-style:normal;font-size:12px;color:var(--muted)}
 .notice{font-size:14px;color:var(--muted);margin:-4px 0 10px}
 
-.week{flex:1;min-height:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
-.day{background:var(--panel2);border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
-.day.today{background:var(--today-bg);border-color:var(--accent)}
-.day.past .ev{opacity:.55}
-.dh{display:flex;align-items:baseline;gap:8px;padding:12px 14px 8px}
-.dh .dow{font-size:14px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-.dh .num{font-family:"Space Grotesk",sans-serif;font-size:26px;font-weight:500}
-.today .dh .num{background:var(--accent);color:var(--accent-ink);border-radius:999px;min-width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;font-size:22px;padding:0 8px}
-.today .dh .dow{color:var(--accent)}
-.evs{flex:1;overflow-y:auto;padding:2px 8px 10px;display:flex;flex-direction:column;gap:6px;scrollbar-width:none}
-.evs::-webkit-scrollbar{display:none}
-.ev{border:0;text-align:left;cursor:pointer;width:100%;border-radius:12px;padding:8px 10px;background:color-mix(in srgb,var(--c) 16%,var(--panel));display:flex;flex-direction:column;gap:2px}
-.ev:active{filter:brightness(.95)}
-.ev .et{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
-.ev .et i{width:9px;height:9px;border-radius:50%;background:var(--c);flex:none}
-.ev .en{font-size:15px;font-weight:600;line-height:1.25;overflow-wrap:break-word;hyphens:auto}
-.ev.all{background:color-mix(in srgb,var(--c) 30%,var(--panel));padding:6px 10px}
-.ev.all .en{font-size:14px}
-.ev.now{box-shadow:inset 0 0 0 2px var(--c)}
 .none{font-size:13px;color:var(--muted);padding:4px 6px}
 
 .dayview{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:2px 2px 8px;scrollbar-width:none}
@@ -403,10 +381,6 @@ body.night .dv-meta .who{filter:brightness(1.25)}
 /* swipe feedback */
 .viewclip{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative;border-radius:12px}
 #view{touch-action:pan-y;backface-visibility:hidden}
-@keyframes inR{from{transform:translateX(40px);opacity:.3}to{transform:none;opacity:1}}
-@keyframes inL{from{transform:translateX(-40px);opacity:.3}to{transform:none;opacity:1}}
-.slideR{animation:inR .22s ease-out}.slideL{animation:inL .22s ease-out}
-@media (prefers-reduced-motion:reduce){.slideR,.slideL{animation:none}}
 /* calendar dots: one per calendar an entry comes from */
 .dots{display:inline-flex;gap:3px;flex:none}
 .dots i{width:9px;height:9px;border-radius:50%;display:block}

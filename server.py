@@ -31,13 +31,37 @@ except ImportError:  # very old Python
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
-APP_VERSION = "1.5"
+APP_VERSION = "1.4.1"
 USER_AGENT = "FamilyDashboard/%s (personal home display)" % APP_VERSION
 
 
 def load_config():
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
         return json.load(f)
+
+
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def read_json(path, default=None):
+    """Reads a data file. A missing or damaged file gives the default instead."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, data, indent=1):
+    """Writes through a temporary file, so a power cut never leaves half a file."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=indent)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
 
 
 def http_get(url, timeout=10, data=None, fresh=False):
@@ -185,7 +209,7 @@ def _nth_weekdays_in_month(year, month, byday):
     return sorted(set(result))
 
 
-def expand_rrule(start, rule, window_start, window_end):
+def expand_rrule(start, rule, window_end):
     """Yields occurrence starts (same type as start) from start through window_end."""
     parts = dict(p.split("=", 1) for p in rule.split(";") if "=" in p)
     freq = parts.get("FREQ", "")
@@ -299,7 +323,7 @@ def events_in_range(raw_events, range_start, range_end, cal_name, color):
             duration = timedelta(days=1) if all_day else timedelta(0)
 
         if "RRULE" in ev and "RECURRENCE-ID" not in ev:
-            occurrences = expand_rrule(start, ev["RRULE"], range_start, range_end)
+            occurrences = expand_rrule(start, ev["RRULE"], range_end)
         else:
             occurrences = [start]
 
@@ -732,10 +756,8 @@ _family_lock = threading.Lock()
 
 
 def _load_family():
-    try:
-        with open(FAMILY_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+    data = read_json(FAMILY_PATH, None)
+    if not isinstance(data, dict):
         data = {}
     data.setdefault("events", [])
     data.setdefault("inbox_log", [])
@@ -743,10 +765,7 @@ def _load_family():
 
 
 def _save_family(data):
-    tmp = FAMILY_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, FAMILY_PATH)
+    write_json(FAMILY_PATH, data, indent=2)
 
 
 def _iso(v):
@@ -1037,7 +1056,6 @@ def find_dates(text, now):
 
 
 TIME_ONE = r"(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?"
-AMPM = re.compile(r"[ap]", re.I)
 
 
 def _to_minutes(h, m, ap, default_pm=None):
@@ -1408,11 +1426,11 @@ def clean_people(people_in):
         if not name or name.lower() in names or name.lower() == "everyone":
             continue
         names.add(name.lower())
-        color = p.get("color") if re.match(r"^#[0-9a-fA-F]{6}$", str(p.get("color", ""))) else "#4f8cff"
+        color = p.get("color") if HEX_RE.match(str(p.get("color", ""))) else "#4f8cff"
         emails = []
         for e in p.get("emails") or []:
             e = str(e).strip().lower()
-            if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", e) and e not in emails:
+            if EMAIL_RE.match(e) and e not in emails:
                 emails.append(e)
         people.append({"name": name, "color": color, "emails": emails[:10]})
     return people
@@ -1425,7 +1443,7 @@ def save_people(people_in, senders_in):
     senders = []
     for e in senders_in or []:
         e = str(e).strip().lower()
-        if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", e) and e not in taken and e not in senders:
+        if EMAIL_RE.match(e) and e not in taken and e not in senders:
             senders.append(e)
     cfg["people"] = people
     cfg.setdefault("email_inbox", {})["allowed_senders"] = senders
@@ -1545,15 +1563,10 @@ DEFAULT_BOARD = {
 
 def load_board():
     b = copy.deepcopy(DEFAULT_BOARD)
-    try:
-        with open(BOARD_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict):
-            b.update({k: v for k, v in data.items() if k in DEFAULT_BOARD})
-            # the old shopping list spot becomes the meal plan
-            b["layout"] = [("meals" if w == "list" else w) for w in b.get("layout", []) if w in WIDGETS or w == "list"]
-    except (FileNotFoundError, json.JSONDecodeError):
-        pass
+    data = read_json(BOARD_PATH, {})
+    if isinstance(data, dict):
+        b.update({k: v for k, v in data.items() if k in DEFAULT_BOARD})
+        b["layout"] = [w for w in b.get("layout", []) if w in WIDGETS]
     return b
 
 
@@ -1604,10 +1617,7 @@ def save_board(body):
 
 
 def _write_board(b):
-    tmp = BOARD_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(b, f, indent=1)
-    os.replace(tmp, BOARD_PATH)
+    write_json(BOARD_PATH, b)
 
 
 
@@ -1827,7 +1837,7 @@ def _hue_action(body):
             action["on"] = True
         except (TypeError, ValueError):
             pass
-    if body.get("color") and re.fullmatch(r"#[0-9a-fA-F]{6}", str(body["color"])):
+    if body.get("color") and HEX_RE.match(str(body["color"])):
         action["xy"] = _hex_to_xy(body["color"])
         action["on"] = True
     if body.get("scene") and re.fullmatch(r"[0-9A-Za-z\-]{1,40}", str(body["scene"])):
@@ -2078,10 +2088,6 @@ def update_channel(cfg):
     return "dev" if cfg.get("update_channel") == "dev" else "live"
 
 
-def update_url(cfg):
-    return (cfg.get("update_url") or "").strip() or CHANNELS[update_channel(cfg)]
-
-
 def _find_update(cfg):
     """Looks online first, then in Downloads. Returns (result for Settings, manifest or None)."""
     current = APP_VERSION
@@ -2143,13 +2149,9 @@ WHATSNEW_FILE = os.path.join(HERE, "whatsnew.json")
 
 def whats_new():
     """The notes for the version that was just installed, until someone taps Got it."""
-    try:
-        with open(WHATSNEW_FILE, "r", encoding="utf-8") as f:
-            w = json.load(f)
-        if str(w.get("version")) == APP_VERSION:
-            return {"version": APP_VERSION, "notes": str(w.get("notes") or "")}
-    except (OSError, ValueError):
-        pass
+    w = read_json(WHATSNEW_FILE, {})
+    if isinstance(w, dict) and str(w.get("version")) == APP_VERSION:
+        return {"version": APP_VERSION, "notes": str(w.get("notes") or "")}
     return None
 
 
@@ -2216,8 +2218,7 @@ def apply_update(cfg, force_file=None):
                 if n.rsplit("/", 1)[-1] == "WHATSNEW.txt":
                     notes = z.read(n).decode("utf-8", "replace").strip()
     try:
-        with open(WHATSNEW_FILE, "w", encoding="utf-8") as f:
-            json.dump({"version": new_ver, "notes": notes[:3000]}, f)
+        write_json(WHATSNEW_FILE, {"version": new_ver, "notes": notes[:3000]})
     except OSError:
         pass
     _log("Updated to version %s" % new_ver)
@@ -2271,12 +2272,8 @@ _ov_lock = threading.Lock()
 
 
 def load_overrides():
-    try:
-        with open(OVERRIDES_PATH, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
+    data = read_json(OVERRIDES_PATH, {})
+    return data if isinstance(data, dict) else {}
 
 
 def save_override(body):
@@ -2290,7 +2287,7 @@ def save_override(body):
         entry = dict(data.get(key, {}))
         if "color" in body:
             c = body.get("color")
-            if c and re.fullmatch(r"#[0-9a-fA-F]{6}", c):
+            if c and HEX_RE.match(c):
                 entry["color"] = c
             else:
                 entry.pop("color", None)
@@ -2329,10 +2326,7 @@ def save_override(body):
             data[key] = entry
         else:
             data.pop(key, None)
-        tmp = OVERRIDES_PATH + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=1)
-        os.replace(tmp, OVERRIDES_PATH)
+        write_json(OVERRIDES_PATH, data)
         return data
 
 
@@ -2342,8 +2336,6 @@ def save_override(body):
 
 import copy
 
-HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -2365,11 +2357,7 @@ def write_config(cfg):
                 f.write(old)
     except OSError:
         pass
-    tmp = CONFIG_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, CONFIG_PATH)
+    write_json(CONFIG_PATH, cfg, indent=2)
 
 
 def setup_view(cfg):
@@ -2398,7 +2386,7 @@ def clean_filters(items):
         if not name or name.lower() in seen:
             continue
         seen.add(name.lower())
-        color = f.get("color") if isinstance(f.get("color"), str) and re.fullmatch(r"#[0-9a-fA-F]{6}", f.get("color")) else ""
+        color = f.get("color") if HEX_RE.match(str(f.get("color") or "")) else ""
         out.append({"name": name, "color": color, "emoji": _clean_str(f.get("emoji"), 8)})
     return out[:20]
 
@@ -2427,15 +2415,7 @@ def save_setup(new):
         if tz:
             cfg["timezone"] = tz
 
-    people, names = [], set()
-    for p in new.get("people") or []:
-        name = _clean_str(p.get("name"), 30)
-        if not name or name.lower() in names or name.lower() == "everyone":
-            continue
-        names.add(name.lower())
-        color = p.get("color") if HEX_RE.match(str(p.get("color", ""))) else "#4f8cff"
-        emails = [e.strip().lower() for e in (p.get("emails") or []) if EMAIL_RE.match(e.strip())]
-        people.append({"name": name, "color": color, "emails": emails[:5]})
+    people = clean_people(new.get("people"))
     cfg["people"] = people
     person_names = {p["name"] for p in people}
 
@@ -2630,6 +2610,15 @@ class Handler(SimpleHTTPRequestHandler):
             raise ValueError("too large")
         return json.loads(self.rfile.read(n) or b"{}")
 
+    # private links, passwords, lights and maintenance: only on the dashboard device
+    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/email")
+
+    def blocked(self, path, cfg):
+        if path.startswith(self.LOCAL_ONLY) and not self.is_local(cfg):
+            self.send_json({"error": "This only works on the dashboard device itself."}, 403)
+            return True
+        return False
+
     def is_local(self, cfg):
         """Setup pages show private links and passwords, so only this device may open them."""
         return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or bool(cfg.get("allow_remote_setup"))
@@ -2641,9 +2630,9 @@ class Handler(SimpleHTTPRequestHandler):
             body = self.read_json_body()
         except Exception as e:
             return self.send_json({"error": f"Bad request: {e}"}, 400)
+        if self.blocked(path, cfg):
+            return
         if path.startswith("/api/setup"):
-            if not self.is_local(cfg):
-                return self.send_json({"error": "Setup can only be changed on the dashboard device itself."}, 403)
             if path == "/api/setup":
                 saved, errors = save_setup(body)
                 return self.send_json({"ok": not errors, "errors": errors}, 200 if not errors else 400)
@@ -2673,8 +2662,6 @@ class Handler(SimpleHTTPRequestHandler):
             whats_new_seen()
             return self.send_json({"ok": True})
         if path in ("/api/update", "/api/backups", "/api/backups/restore", "/api/restart"):
-            if not self.is_local(cfg):
-                return self.send_json({"error": "Only on the dashboard device."}, 403)
             try:
                 if path == "/api/update":
                     return self.send_json(apply_update(cfg))
@@ -2687,8 +2674,6 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception as e:
                 return self.send_json({"ok": False, "error": str(e)}, 400)
         if path.startswith("/api/hue"):
-            if not self.is_local(cfg):
-                return self.send_json({"error": "Only on the dashboard device."}, 403)
             try:
                 if path == "/api/hue/pair":
                     return self.send_json(hue_pair(body.get("ip")))
@@ -2713,8 +2698,6 @@ class Handler(SimpleHTTPRequestHandler):
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 400)
         if path == "/api/people":
-            if not self.is_local(cfg):
-                return self.send_json({"error": "People can only be changed on the dashboard device itself."}, 403)
             saved = save_people(body.get("people"), body.get("allowed_senders"))
             return self.send_json({"ok": True, "people": get_people(saved),
                                    "allowed_senders": saved.get("email_inbox", {}).get("allowed_senders", [])})
@@ -2759,10 +2742,10 @@ class Handler(SimpleHTTPRequestHandler):
             cfg = load_config()
         except Exception as e:
             return self.send_json({"error": f"config.json could not be read: {e}"}, 500)
+        if self.blocked(parsed.path, cfg):
+            return
 
         if parsed.path.startswith("/api/setup"):
-            if not self.is_local(cfg):
-                return self.send_json({"error": "Setup can only be opened on the dashboard device itself."}, 403)
             if parsed.path == "/api/setup":
                 return self.send_json(setup_view(cfg))
             if parsed.path == "/api/setup/places":
@@ -2809,8 +2792,6 @@ class Handler(SimpleHTTPRequestHandler):
                                    "enabled": bool(cfg.get("email_inbox", {}).get("enabled")),
                                    "address": cfg.get("email_inbox", {}).get("username", "")})
         if parsed.path == "/api/people":
-            if not self.is_local(cfg):
-                return self.send_json({"error": "People can only be changed on the dashboard device itself."}, 403)
             return self.send_json({"people": get_people(cfg),
                                    "allowed_senders": cfg.get("email_inbox", {}).get("allowed_senders", [])})
         if parsed.path == "/family.ics":
@@ -2828,16 +2809,12 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/alerts":
             return self.send_json(weather_alerts(cfg))
         if parsed.path in ("/api/update", "/api/backups"):
-            if not self.is_local(cfg):
-                return self.send_json({"error": "Only on the dashboard device."}, 403)
             if parsed.path == "/api/update":
                 info = check_update(cfg)
                 _update_state.update(checked=time.time(), available=None if info.get("downgrade") else info.get("available"))
                 return self.send_json(info)
             return self.send_json({"backups": list_backups(), "version": APP_VERSION})
         if parsed.path == "/api/hue":
-            if not self.is_local(cfg):
-                return self.send_json({"error": "Only on the dashboard device."}, 403)
             try:
                 return self.send_json(hue_status())
             except HueError as e:

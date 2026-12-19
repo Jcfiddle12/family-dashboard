@@ -54,7 +54,7 @@ var I18N = (function () {
     "Overhead now": "Volando cerca", "Altitude": "Altitud", "Speed": "Velocidad", "Heading": "Rumbo", "From you": "Desde aquí",
     "To destination": "Al destino", "Aircraft": "Avión", "Unknown": "Desconocido", "Level": "Nivelado", "Route not available for this flight.": "Ruta no disponible para este vuelo.",
     "The map needs an internet connection. Flight details are below.": "El mapa necesita internet. Los detalles del vuelo están abajo.",
-    "Loading map...": "Cargando el mapa...", "Photo: airport-data.com": "Foto: airport-data.com", "No flights nearby right now.": "No hay vuelos cerca en este momento.",
+    "Loading map...": "Cargando el mapa...", "Photo: airport-data.com": "Foto: airport-data.com",
     "Flights offline": "Vuelos sin conexión",
     // weather
     "Tap for the full forecast": "Toca para ver el pronóstico completo", "Wind": "Viento", "Humidity": "Humedad", "UV index": "Índice UV",
@@ -85,7 +85,7 @@ var I18N = (function () {
     "Add an email address": "Agregar un correo", "New person's name": "Nombre de la persona nueva", "New person name": "Nombre de la persona nueva",
     "Add an allowed sender": "Agregar un remitente permitido", "Nothing hidden": "Nada oculto",
     "Entries you hide from an event's details show up here, so you can bring them back.": "Los eventos que ocultes desde sus detalles aparecen aquí para que puedas recuperarlos.",
-    "Show again": "Mostrar otra vez", "Nothing needs a look": "Nada por revisar", "All caught up": "Todo al día",
+    "Show again": "Mostrar otra vez", "All caught up": "Todo al día",
     // widgets
     "Show in this spot": "Mostrar en este lugar", "Clock": "Reloj", "Weather": "Clima", "Flights": "Vuelos", "Up next": "Próximos eventos",
     "Countdown": "Cuenta regresiva", "Family note": "Nota familiar", "Meal plan": "Menú de cenas", "Lights": "Luces", "World clock": "Reloj mundial",
@@ -184,7 +184,7 @@ var I18N = (function () {
     "Never": "Nunca", "Language": "Idioma", "Language / Idioma": "Idioma / Language",
     "You're on the newest version.": "Tienes la versión más reciente.", "Check again": "Revisar otra vez", "Install update": "Instalar actualización",
     "Tap again to install": "Toca otra vez para instalar", "Tap again to restore": "Toca otra vez para restaurar", "Installing...": "Instalando...",
-    "Update link (optional)": "Enlace de actualización (opcional)",
+   
     "Install updates overnight": "Instalar actualizaciones de noche",
     "Checks your update channel once a day. With this on, a new version installs by itself between 3 and 5 AM, after a backup. With it off, a dot shows on the gear and you tap Install update here.": "Revisa tu canal de actualizaciones una vez al día. Si está activado, la nueva versión se instala sola entre las 3 y las 5 AM, después de una copia de seguridad. Si está desactivado, aparece un punto en el engranaje y tocas Instalar actualización aquí.",
     "Custom update link (leave blank to use the channel)": "Enlace personalizado (déjalo vacío para usar el canal)",
