@@ -227,7 +227,7 @@ Everything runs on the tablet itself. You need three free apps:
 
 Restart it:        sh ~/family-dashboard/start.sh
 See the log:       tail -f ~/family-dashboard/server.log
-Update later:      download the new zip and repeat step 3. Your settings stay.
+Update later:      Settings, Updates and backups (see UPDATES below).
 
 
 TOUCH CONTROLS AND EXTRAS
