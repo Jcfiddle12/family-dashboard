@@ -2067,8 +2067,8 @@ def _download_candidates():
 
 
 REPO_RAW = "https://raw.githubusercontent.com/Jcfiddle12/family-dashboard"
-# Live is the main branch, Dev is the dev branch. Each holds a manifest.json naming its newest zip.
-CHANNELS = {"live": REPO_RAW + "/main/manifest.json", "dev": REPO_RAW + "/dev/manifest.json"}
+# Live is the live branch, Dev is the dev branch. Each holds a manifest.json naming its newest zip.
+CHANNELS = {"live": REPO_RAW + "/live/manifest.json", "dev": REPO_RAW + "/dev/manifest.json"}
 
 
 def update_channel(cfg):

@@ -8,10 +8,10 @@ Calendars from iCal links, a shared Family calendar, events by email, weather an
 
 | Branch | Channel | What it is |
 |---|---|---|
-| `main` | Live | The stable version. Recommended. |
+| `live` | Live | The stable version. Recommended. |
 | `dev` | Dev | Test builds with the newest features. May have bugs. |
 
-Each branch has a `manifest.json` pointing at its newest release zip. The dashboard checks its channel once a day (Settings, Updates and backups) and only ever installs the newest release on that channel. Every version stays on the [Releases](../../releases) page, named `Family-Dashboard-<version>.zip`.
+Each branch has a `manifest.json` pointing at its newest zip. The dashboard checks its channel once a day (Settings, Updates and backups) and only ever installs the newest version on that channel. Every version stays in the [`builds`](builds) folder, named `Family-Dashboard-<version>.zip`, if you want an older one.
 
 Updates replace program files only. Settings, calendars, passwords and Family events stay on the device and are never part of this repository.
 
@@ -26,7 +26,7 @@ Everything runs on the tablet itself. No computer, account or subscription neede
 
 ### 2. Download the dashboard
 
-On the tablet, open [the latest release](../../releases/latest) and tap `Family-Dashboard-<version>.zip`. It saves to Downloads.
+On the tablet, open the [`builds`](builds) folder, tap the highest `Family-Dashboard-<version>.zip`, then tap the download button. It saves to Downloads.
 
 ### 3. Install it with Termux
 

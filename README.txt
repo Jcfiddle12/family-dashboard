@@ -215,7 +215,7 @@ Everything runs on the tablet itself. You need three free apps:
   - Fully Kiosk Browser, from the Play Store.
 
 1. Download the newest "Family Dashboard" zip onto the tablet from
-   https://github.com/Jcfiddle12/family-dashboard/releases/latest
+   https://github.com/Jcfiddle12/family-dashboard/tree/live/builds
    (it lands in Downloads).
 2. Open Termux and run:   termux-setup-storage      (tap Allow)
 3. Then run this one line:
@@ -349,19 +349,19 @@ Weather alerts   National Weather Service warnings and advisories for your
 UPDATES, BACKUPS AND RESTARTING
 -------------------------------
 Updates   New versions are published at
-          https://github.com/Jcfiddle12/family-dashboard/releases
+          https://github.com/Jcfiddle12/family-dashboard (live and dev branches)
           The dashboard checks there once a day. When a newer version is out,
           an orange dot shows on the Settings gear. Open Settings, Updates
           and backups, and tap Install update. Turn on "Install updates
           overnight" to have it install itself between 3 and 5 AM instead.
           Two channels, picked under Update channel:
-            Live  the stable version (main branch). Recommended.
+            Live  the stable version (live branch). Recommended.
             Dev   test builds with the newest features (dev branch).
                   Dev also takes a Live release if it is newer.
           Switching from Dev back to Live offers "Switch to Live", which
           installs the stable version again. Your data is kept.
           The updater only ever installs the newest release on a channel. Older versions
-          stay on the Releases page (each zip has its version in the name)
+          stay in the builds folder (each zip has its version in the name)
           if you ever want one by hand.
           Before installing, the dashboard checks the download's checksum,
           backs up your data and the old code, then restarts itself. Your
