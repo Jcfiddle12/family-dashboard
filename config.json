@@ -1,0 +1,94 @@
+{
+  "setup_complete": false,
+  "port": 8765,
+  "host": "127.0.0.1",
+  "open_browser": true,
+  "timezone": "America/Chicago",
+  "location": {
+    "name": "Austin, TX",
+    "lat": 30.267,
+    "lon": -97.743
+  },
+  "people": [
+    {
+      "name": "Alex",
+      "color": "#4f8cff",
+      "emails": [
+        "your.personal.email@gmail.com"
+      ]
+    },
+    {
+      "name": "Sam",
+      "color": "#e0569b",
+      "emails": [
+        "sams.email@gmail.com"
+      ]
+    }
+  ],
+  "calendars": [
+    {
+      "name": "Family",
+      "color": "#2bb673",
+      "source": "dashboard"
+    },
+    {
+      "name": "Alex",
+      "color": "#4f8cff",
+      "ics": "",
+      "person": "Alex"
+    },
+    {
+      "name": "Alex Work",
+      "color": "#8b6cf0",
+      "ics": "",
+      "person": "Alex"
+    },
+    {
+      "name": "Sam",
+      "color": "#e0569b",
+      "ics": "",
+      "person": "Sam"
+    },
+    {
+      "name": "Shared",
+      "color": "#1a9c9c",
+      "ics": ""
+    },
+    {
+      "name": "US Holidays",
+      "color": "#e0913a",
+      "ics": "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics"
+    }
+  ],
+  "calendar_refresh_minutes": 3,
+  "email_inbox": {
+    "enabled": false,
+    "imap_host": "imap.gmail.com",
+    "imap_port": 993,
+    "username": "your.family.dashboard@gmail.com",
+    "app_password": "",
+    "folder": "INBOX",
+    "allowed_senders": [],
+    "check_every_minutes": 2,
+    "use_claude": false,
+    "anthropic_api_key": "",
+    "claude_model": "claude-haiku-5-5",
+    "bounce_unknown_senders": true,
+    "smtp_host": "smtp.gmail.com",
+    "smtp_port": 465
+  },
+  "flights": {
+    "source": "online",
+    "local_url": "http://localhost:8080/data/aircraft.json",
+    "radius_miles": 10,
+    "max_shown": 10,
+    "refresh_seconds": 15
+  },
+  "night_dim": {
+    "enabled": true,
+    "start": "22:30",
+    "end": "06:30"
+  },
+  "merge_duplicates": true,
+  "filters": []
+}

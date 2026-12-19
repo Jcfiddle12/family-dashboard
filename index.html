@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/dashboard.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <section class="card clock" data-card="clock" aria-label="Time and date">
+      <div class="time" id="time">--:--</div>
+      <div class="date" id="date"></div>
+      <div class="place" id="place"></div>
+    </section>
+
+    <section class="card weather" data-card="weather" id="wxCard" aria-label="Weather, tap for the full forecast" role="button" tabindex="0">
+      <div class="wx-now">
+        <div id="wxIcon"></div>
+        <div class="wx-temp" id="wxTemp">--°</div>
+        <div>
+          <div class="wx-desc" id="wxDesc">Loading weather</div>
+          <div class="wx-sub" id="wxHiLo"></div>
+          <div class="wx-sub" id="wxMore"></div>
+        </div>
+      </div>
+      <div class="wx-hours" id="wxHours"></div>
+      <div class="wx-days" id="wxDays"></div>
+      <div class="wx-more">Tap for the full forecast</div>
+    </section>
+
+    <section class="card flights" data-card="flights" aria-label="Nearby flights">
+      <div class="fl-head">
+        <div class="title">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
+          Overhead now
+        </div>
+        <div class="fl-count" id="flCount"></div>
+      </div>
+      <div class="fl-list" id="flList"><div class="empty">Looking for aircraft...</div></div>
+    </section>
+    <section class="card w-upnext grow" data-card="upnext" aria-label="Up next" hidden>
+      <div class="whead"><span class="label">Up next</span></div>
+      <div class="un-list" id="unList"></div>
+    </section>
+    <section class="card w-countdown" data-card="countdown" aria-label="Countdown" hidden>
+      <div id="cdBody"></div>
+    </section>
+    <section class="card w-note grow" data-card="note" aria-label="Family note" hidden>
+      <div class="whead"><span class="label">Family note</span><button type="button" class="wbtn" id="noteEdit">Edit</button></div>
+      <div class="note-text" id="noteText"></div>
+      <div class="wfoot" id="noteWhen"></div>
+    </section>
+    <section class="card w-meals grow" data-card="meals" aria-label="Meal plan" hidden>
+      <div class="whead"><span class="label">Dinners this week</span></div>
+      <div class="ml" id="mlList"></div>
+    </section>
+    <section class="card w-hue grow" data-card="hue" aria-label="Lights" hidden>
+      <div class="whead"><span class="label">Lights</span><button type="button" class="wbtn" id="hueAllOff" hidden>All off</button></div>
+      <div class="hl" id="hueList"></div>
+    </section>
+    <section class="card w-world" data-card="world" aria-label="World clock" hidden>
+      <div class="whead"><span class="label">World clock</span></div>
+      <div id="wcList"></div>
+    </section>
+  </aside>
+
+  <main class="card cal" data-card="calendar" aria-label="Family calendar">
+    <button class="btn inbox-btn" id="inboxBtn" aria-label="Inbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>Inbox<span class="count" id="inboxCount" hidden>0</span></button>
+    <div class="alertbar" id="alertBar" role="button" tabindex="0" hidden></div>
+    <div class="cal-head">
+      <button type="button" class="cal-title" id="calTitle" aria-label="Jump to a month or date"></button>
+      <button class="btn primary" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add</button>
+      <div class="navgrp"><button class="btn" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button class="btn" id="todayBtn">Today</button>
+      <button class="btn" id="next" aria-label="Next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+      <div class="seg" role="group" aria-label="View">
+        <button id="vMonth" class="on">Month</button>
+        <button id="vDay">Day</button>
+      </div>
+      <button class="btn" id="paintBtn" aria-label="Customize cards" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2.2a2 2 0 0 0-1.5 3.3c.4.5.7 1 .7 1.7 0 .6-.4 1-1 1z"/><circle cx="7.5" cy="10.5" r="1.3" fill="currentColor"/><circle cx="12" cy="7" r="1.3" fill="currentColor"/><circle cx="16.5" cy="10.5" r="1.3" fill="currentColor"/></svg></button>
+      <button class="btn" id="searchBtn" aria-label="Search events"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+      <button class="btn" id="refreshBtn" aria-label="Refresh calendars"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg></button>
+      <a class="btn" id="setBtn" href="setup.html" aria-label="Settings" style="text-decoration:none;position:relative"><span class="upd-dot" id="updDot" hidden></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="notice" id="notice" hidden></div>
+    <div class="viewclip"><div id="view" class="month"></div></div>
+  </main>
+</div>
+
+<div class="modal" id="modal" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="Inbox">
+  <div class="dr-head"><h2>Inbox</h2><button class="btn" id="drClose">Close</button></div>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabLook" aria-selected="true">Needs a look</button>
+    <button role="tab" id="tabPeople" aria-selected="false">People &amp; senders</button>
+    <button role="tab" id="tabHidden" aria-selected="false">Hidden entries</button>
+  </div>
+  <div class="dr-body" id="drBody"></div>
+</aside>
+<div class="toast" id="toast" hidden></div>
+<div class="reconnect" id="reconnect" hidden>Reconnecting to the dashboard...</div>
+<div class="status" id="status"></div>
+
+<div class="paintbar" id="paintBar" hidden>Tap a card to swap it or change its color<button type="button" id="paintDone">Done</button></div>
+<div id="blackout" hidden></div>
+<script src="js/i18n.js"></script>
+<script src="js/core.js"></script>
+<script src="js/calendar.js"></script>
+<script src="js/data.js"></script>
+<script src="js/inbox.js"></script>
+<script src="js/calendar-tools.js"></script>
+<script src="js/details.js"></script>
+<script src="js/wheel.js"></script>
+<script src="js/widgets.js"></script>
+<script src="js/cards.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

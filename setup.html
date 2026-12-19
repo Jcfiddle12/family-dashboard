@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard setup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f3f0ea;--panel:#fff;--panel2:#faf8f4;--ink:#1d2127;--muted:#5b626c;--line:#e3ddd2;--accent:#2563d9;--accent-ink:#fff;--ok:#178a5b;--bad:#b3261e}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font:17px/1.5 Inter,system-ui,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.wrap{max-width:880px;margin:0 auto;padding:24px 20px 140px}
+.top{display:flex;align-items:center;gap:16px;margin-bottom:18px}
+.top h1{font-family:"Space Grotesk",sans-serif;font-weight:500;font-size:30px;margin:0;margin-right:auto}
+.dots{display:flex;gap:8px}
+.dots i{width:10px;height:10px;border-radius:50%;background:var(--line)}
+.dots i.on{background:var(--accent)}
+.dots i.done{background:#9bb8ef}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:26px 28px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 6px 18px rgba(0,0,0,.04)}
+h2{font-family:"Space Grotesk",sans-serif;font-weight:500;font-size:32px;line-height:1.1;margin:0 0 6px}
+.lead{color:var(--muted);margin:0 0 20px;font-size:17px}
+label{display:grid;gap:6px;font-size:14px;font-weight:600;color:var(--muted);margin-top:14px}
+input[type=text],input[type=email],input[type=password],input[type=url],input[type=time],select{width:100%;min-height:54px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-size:18px}
+.row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
+.row>*{flex:1 1 220px}
+.btn{min-height:52px;padding:0 20px;border-radius:14px;border:1px solid var(--line);background:var(--panel2);font-weight:600;font-size:17px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:0 0 auto}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.small{min-height:44px;padding:0 14px;font-size:15px}
+.btn.ghost{background:none}
+.btn:disabled{opacity:.5}
+.item{border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-top:14px;background:var(--panel2);position:relative}
+.item .x{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:12px;border:0;background:none;font-size:24px;cursor:pointer;color:var(--muted)}
+.swatches{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+.swatches button{width:44px;height:44px;border-radius:50%;border:3px solid transparent;cursor:pointer;box-shadow:inset 0 0 0 2px rgba(255,255,255,.8)}
+.swatches button[aria-pressed=true]{border-color:var(--ink)}
+.results{display:grid;gap:8px;margin-top:12px}
+.results button{text-align:left;min-height:52px;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:16px}
+.chosen{margin-top:16px;padding:14px 16px;border-radius:14px;background:#eaf1ff;font-weight:600}
+.chosen small{display:block;font-weight:400;color:var(--muted)}
+.msg{margin-top:10px;font-size:15px;min-height:22px}
+.msg.ok{color:var(--ok);font-weight:600}.msg.bad{color:var(--bad);font-weight:600}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 0;font-weight:600;font-size:18px;color:var(--ink);margin:0}
+.toggle input{width:56px;height:32px;appearance:none;-webkit-appearance:none;background:#c9ced6;border-radius:999px;position:relative;cursor:pointer;flex:none;transition:background .2s}
+.toggle input::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:left .2s}
+.toggle input:checked{background:var(--accent)}.toggle input:checked::after{left:27px}
+details{margin-top:16px;border:1px solid var(--line);border-radius:14px;padding:4px 16px;background:var(--panel2)}
+summary{min-height:48px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+details ol{margin:4px 0 14px;padding-left:22px}details li{margin:4px 0}
+code{background:#eef0f3;padding:1px 6px;border-radius:6px;font-size:15px;overflow-wrap:anywhere}
+.sum{display:grid;gap:10px}
+.sum div{display:grid;grid-template-columns:150px 1fr auto;gap:10px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}
+.sum div:first-child{border-top:0}
+.sum b{font-weight:600;color:var(--muted);font-size:15px}
+.sum a{color:var(--accent);font-weight:600;font-size:15px;cursor:pointer}
+.chip{display:inline-flex;align-items:center;gap:6px;margin:2px 6px 2px 0;font-size:15px}
+.chip i{width:10px;height:10px;border-radius:50%}
+input[type=range]{width:100%;height:44px;accent-color:var(--accent)}
+.foot{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:14px 20px}
+.foot div{max-width:880px;margin:0 auto;display:flex;gap:12px;align-items:center}
+.foot .grow{flex:1;color:var(--muted);font-size:14px}
+.demo{display:inline-block;font-size:12px;font-weight:700;background:var(--accent);color:#fff;border-radius:999px;padding:2px 10px;margin-left:8px;vertical-align:4px}
+.err{background:#fde8e6;color:var(--bad);border-radius:12px;padding:12px 14px;margin-top:14px;font-weight:600}
+@media(max-width:600px){.card{padding:20px 18px}h2{font-size:26px}.sum div{grid-template-columns:1fr auto}.sum div b{grid-column:1/-1}}
+.cw{display:flex;gap:20px;align-items:center;flex-wrap:wrap;margin-top:14px;padding:16px;border-radius:18px;border:1px solid var(--line);background:var(--panel2)}
+.cw-wheel{position:relative;width:220px;height:220px;flex:none}
+.cw-wheel canvas{width:100%;height:100%;border-radius:50%;touch-action:none;cursor:crosshair;display:block}
+.cw-dot{position:absolute;width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 2px 6px rgba(0,0,0,.3);transform:translate(-50%,-50%);pointer-events:none}
+.cw-side{flex:1;min-width:180px;display:grid;gap:12px}
+.cw-prev{height:56px;border-radius:14px;border:1px solid var(--line)}
+.cw-lab{display:grid;gap:6px;font-size:14px;font-weight:600;color:var(--muted);margin:0}
+.cw-v{-webkit-appearance:none;appearance:none;width:100%;height:22px;border-radius:999px;outline:none}
+.cw-v::-webkit-slider-thumb{-webkit-appearance:none;width:34px;height:34px;border-radius:50%;background:#fff;border:2px solid #333;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.cw-v::-moz-range-thumb{width:30px;height:30px;border-radius:50%;background:#fff;border:2px solid #333}
+.cw-hex{font:inherit;font-size:17px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);text-transform:uppercase;width:100%}
+.cw-done{min-height:48px;border-radius:12px;border:0;background:var(--accent);color:var(--accent-ink,#fff);font-weight:700;font-size:16px;cursor:pointer}
+.cw-host[hidden]{display:none!important}
+button.custom{background:conic-gradient(#f44,#fb3,#4d4,#3cf,#44f,#d4f,#f44)!important;position:relative}
+button.custom::after{content:"";position:absolute;inset:10px;border-radius:50%;background:var(--cur,var(--panel));box-shadow:0 0 0 2px #fff}
+
+  .tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 14px;padding-bottom:2px}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{flex:none;min-height:48px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--panel);font-weight:600;font-size:16px;cursor:pointer}
+  .tabs button[aria-selected=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .top a.done{min-height:48px;display:inline-flex;align-items:center;padding:0 20px;border-radius:12px;background:var(--ink);color:#fff;font-weight:700;text-decoration:none}
+  .saved{color:var(--ok);font-weight:600}
+  .dirty{color:#b26a00;font-weight:600}
+  .sysrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}
+  .sysrow:first-of-type{border-top:0}
+  .sysrow .grow{flex:1;min-width:200px}
+  .sysrow small{display:block;color:var(--muted);font-size:14px}
+  small.hint{display:block;color:var(--muted);font-size:14px;margin:6px 0 4px}
+  .bk{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+  .bk span{flex:1}
+  .quiet-note{color:var(--muted);font-size:14px;margin-top:4px}
+  .emojis{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .emojis button{min-width:48px;height:48px;border-radius:12px;border:2px solid transparent;background:var(--panel);font-size:22px;cursor:pointer;padding:0 8px}
+  .emojis button[data-emoji=""]{font-size:13px}
+  .emojis button[aria-pressed=true]{border-color:var(--ink)}
+  .swatches .nocolor{width:auto!important;padding:0 12px;border-radius:999px!important;font-size:13px;background:transparent!important;border:2px dashed currentColor!important;opacity:.8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><h1 id="pageTitle">Dashboard setup<span class="demo" id="demoTag" hidden>Sample, nothing is saved</span></h1><div class="dots" id="dots" aria-hidden="true"></div><a class="done" id="doneLink" href="/" hidden>Back to dashboard</a></div>
+  <div class="tabs" id="tabs" role="tablist" hidden></div>
+  <main class="card" id="step" aria-live="polite"><p class="lead">Loading...</p></main>
+</div>
+<div class="foot"><div>
+  <button class="btn ghost" id="back">Back</button>
+  <span class="grow" id="stepNote"></span>
+  <button class="btn primary" id="next">Next</button>
+</div></div>
+
+<script src="js/i18n.js"></script>
+<script src="js/wheel.js"></script>
+<script>
+{
+const P = new URLSearchParams(location.search);
+let DEMO = P.has('demo') || location.protocol === 'file:';
+const PALETTE = ['#4f8cff', '#e0569b', '#2bb673', '#e0913a', '#8b6cf0', '#1a9c9c', '#c2412d', '#64748b'];
+const HOLIDAYS = 'https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const STEPS = ['welcome', 'location', 'people', 'calendars', 'filters', 'email', 'screen', 'review'];
+const FILTER_EMOJI = ['', '✈️', '🧳', '🏖️', '🏥', '🦷', '🎓', '🏫', '⚽', '🎂', '🎉', '💵', '🛒', '❤️', '💼', '🐶', '🏠', '⭐'];
+const FILTER_IDEAS = [['Trips', '✈️', '#4f8cff'], ['Appointments', '🏥', '#c2412d'], ['School', '🎓', '#e0913a'], ['Birthdays', '🎂', '#e0569b'], ['Bills', '💵', '#2bb673'], ['Date night', '❤️', '#8b6cf0']];
+let step = 0, S = null, firstRun = true;
+
+/* ---------- data ---------- */
+function sample() {
+  return {
+    setup_complete: false, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago',
+    location: { name: 'Austin, TX', lat: 30.267, lon: -97.743 },
+    people: [{ name: 'Alex', color: '#4f8cff', emails: ['alex@example.com'] }, { name: 'Sam', color: '#e0569b', emails: ['sam@example.com'] }],
+    calendars: [{ name: 'Family', color: '#2bb673', source: 'dashboard' }, { name: 'US Holidays', color: '#e0913a', ics: HOLIDAYS }],
+    email_inbox: { enabled: false, imap_host: 'imap.gmail.com', username: '', app_password: '', allowed_senders: [], use_claude: false, has_app_password: false, has_api_key: false },
+    flights: { radius_miles: 10 }, night_dim: { enabled: true, start: '22:30', end: '06:30' },
+    filters: [{ name: 'Trips', color: '#4f8cff', emoji: '✈️' }, { name: 'Appointments', color: '#c2412d', emoji: '🏥' }]
+  };
+}
+async function getJSON(url, opts) {
+  const r = await fetch(url, Object.assign({ cache: 'no-store' }, opts || {}));
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok && !('ok' in j)) throw new Error(j.error || ('HTTP ' + r.status));
+  return j;
+}
+const post = (url, body) => getJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+function ensureShape(v) { if (!Array.isArray(v.filters)) v.filters = []; return v; }
+const DEMO_HUE = { paired: true, bridge_ip: '192.168.1.20', chosen: [], rooms: [{ id: '1', name: 'Living room', type: 'Room' }, { id: '2', name: 'Kitchen', type: 'Room' }, { id: '3', name: 'Bedroom', type: 'Room' }, { id: '5', name: 'Downstairs', type: 'Zone' }] };
+const api = {
+  load: () => (DEMO ? Promise.resolve(sample()) : getJSON('/api/setup')).then(ensureShape),
+  places: q => DEMO ? Promise.resolve({ results: [
+      { label: 'Austin, Texas, US', name: 'Austin, Texas', lat: 30.2672, lon: -97.7431, timezone: 'America/Chicago' },
+      { label: 'Round Rock, Texas, US', name: 'Round Rock, Texas', lat: 30.5083, lon: -97.6789, timezone: 'America/Chicago' },
+      { label: 'Austin, Minnesota, US', name: 'Austin, Minnesota', lat: 43.6666, lon: -92.9746, timezone: 'America/Chicago' }] })
+    : getJSON('/api/setup/places?q=' + encodeURIComponent(q)),
+  testCal: ics => DEMO ? new Promise(r => setTimeout(() => r(/^(https?|webcal):\/\//i.test(ics) ? { ok: true, name: 'Sample calendar', upcoming: 12 } : { ok: false, error: 'Calendar links start with https:// or webcal://' }), 500))
+    : post('/api/setup/test-calendar', { ics }),
+  testEmail: b => DEMO ? new Promise(r => setTimeout(() => r(b.username && (b.app_password || S.email_inbox.has_app_password) ? { ok: true, messages: 0 } : { ok: false, error: 'Enter the email address and app password first.' }), 600))
+    : post('/api/setup/test-email', b),
+  save: b => DEMO ? Promise.resolve({ ok: true, errors: [] }) : post('/api/setup', b),
+  board: () => DEMO ? Promise.resolve({ board: { layout: ['clock', 'weather', 'flights'], world: [{ zone: 'America/Los_Angeles', label: 'Los Angeles' }, { zone: 'America/New_York', label: 'New York' }, { zone: 'Europe/London', label: 'London' }] } }) : getJSON('/api/board'),
+  saveBoard: b => DEMO ? Promise.resolve({ board: b }) : post('/api/board', b),
+  hue: () => DEMO ? Promise.resolve(DEMO_HUE) : getJSON('/api/hue'),
+  huePair: ip => DEMO ? Promise.resolve((DEMO_HUE.paired = true, { ok: true })) : post('/api/hue/pair', { ip }),
+  hueRooms: ids => DEMO ? Promise.resolve((DEMO_HUE.chosen = ids, DEMO_HUE)) : post('/api/hue/rooms', { rooms: ids }),
+  hueForget: () => DEMO ? Promise.resolve((DEMO_HUE.paired = false, { ok: true })) : post('/api/hue/forget', {}),
+  updCheck: () => DEMO ? Promise.resolve({ current: '1.1', available: null }) : getJSON('/api/update'),
+  updApply: () => DEMO ? Promise.resolve({ ok: false, error: 'Nothing to install in sample mode.' }) : post('/api/update', {}),
+  backups: () => DEMO ? Promise.resolve({ version: '1.1', backups: [{ name: 'backup-2026-12-18.zip', time: new Date(Date.now() - 16 * 36e5).toISOString() }, { name: 'backup-2026-12-17.zip', time: new Date(Date.now() - 40 * 36e5).toISOString() }] }) : getJSON('/api/backups'),
+  backupNow: () => DEMO ? Promise.resolve({ ok: true, backups: [{ name: 'backup-now-120000.zip', time: new Date().toISOString() }] }) : post('/api/backups', {}),
+  restore: name => DEMO ? Promise.resolve({ ok: true }) : post('/api/backups/restore', { name }),
+  restart: () => DEMO ? Promise.resolve({ ok: true }) : post('/api/restart', {})
+};
+
+/* ---------- helpers ---------- */
+const customBtn = (cur, attr) => { const own = !!cur && !PALETTE.includes(cur); return `<button type="button" class="custom" ${attr} data-custom="1" aria-label="Pick any color" aria-pressed="${own}"${own ? ` style="--cur:${cur}"` : ''}></button>`; };
+const swatches = (cur, attr) => `<div class="swatches" role="group" aria-label="Color">${PALETTE.map(c => `<button type="button" ${attr} data-color="${c}" aria-label="Color ${c}" aria-pressed="${c === cur}" style="background:${c}"></button>`).join('')}${customBtn(cur, attr)}</div><div class="cw-host" hidden></div>`;
+const msg = (el, text, ok) => { el.className = 'msg ' + (ok === true ? 'ok' : ok === false ? 'bad' : ''); el.textContent = text; };
+const ampm = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const nextColor = () => PALETTE.find(c => !S.people.some(p => p.color === c)) || PALETTE[0];
+function personColor(n) { const p = S.people.find(x => x.name === n); return p ? p.color : null; }
+
+/* ---------- steps ---------- */
+const VIEWS = {
+  welcome: () => `
+    <h2>${firstRun ? "Let's set up your dashboard" : 'Dashboard settings'}</h2>
+    <p class="lead">${firstRun ? 'A few quick steps and the screen is ready. Each step can be changed later from the Settings button on the dashboard.' : 'Change anything below, then save on the last step.'}</p>
+    <ol style="margin:0;padding-left:22px;line-height:2">
+      <li>Where you live, for weather and planes overhead</li>
+      <li>Who's in the house, and their colors</li>
+      <li>Your calendars</li>
+      <li>Your own filters, like Trips or School</li>
+      <li>Forwarding emails to the Family calendar (optional)</li>
+      <li>Screen and night mode</li>
+    </ol>
+    <p class="lead" style="margin-top:18px">Takes about 10 minutes. Having your phone nearby helps for copying calendar links.</p>`,
+
+  location: () => `
+    <h2>Where is home?</h2>
+    <p class="lead">Used for the weather and for finding planes overhead. Search a city or ZIP code.</p>
+    <div class="row"><label style="margin:0">City or ZIP code<input type="text" id="placeQ" placeholder="Austin, TX or 78701" autocomplete="off"></label><button class="btn" id="placeGo" type="button">Search</button></div>
+    <button class="btn small ghost" id="geo" type="button" style="margin-top:10px">Use this tablet's location instead</button>
+    <div class="results" id="placeRes"></div><div class="msg" id="placeMsg"></div>
+    ${S.location && S.location.lat != null ? `<div class="chosen">Home: ${esc(S.location.name)}<small>${(+S.location.lat).toFixed(3)}, ${(+S.location.lon).toFixed(3)}. Time zone ${esc(S.timezone || '')}</small></div>
+    <label>Name shown on the screen<input type="text" id="locName" value="${esc(S.location.name)}"></label>` : ''}`,
+
+  people: () => `
+    <h2>Who's in the house?</h2>
+    <p class="lead">Each person gets a color. Their events show in that color, and emails they forward are filed for them. Everyone else's events show as Family.</p>
+    ${S.people.map((p, i) => `<div class="item">
+      <button class="x" type="button" data-del-person="${i}" aria-label="Remove ${esc(p.name || 'person')}">×</button>
+      <label style="margin-top:0">Name<input type="text" data-person-name="${i}" value="${esc(p.name)}" placeholder="Sam" maxlength="30"></label>
+      <label>Color</label>${swatches(p.color, `data-person-color="${i}"`)}
+      <label>Email addresses they forward from<input type="email" data-person-emails="${i}" value="${esc((p.emails || []).join(', '))}" placeholder="name@gmail.com" multiple autocomplete="off"></label>
+    </div>`).join('')}
+    <button class="btn" id="addPerson" type="button" style="margin-top:16px">+ Add a person</button>
+    <div class="msg" id="peopleMsg"></div>`,
+
+  calendars: () => {
+    const fam = S.calendars.find(c => c.source === 'dashboard');
+    const links = S.calendars.map((c, i) => ({ c, i })).filter(x => x.c.source !== 'dashboard');
+    const hasHol = S.calendars.some(c => c.ics === HOLIDAYS);
+    return `
+    <h2>Your calendars</h2>
+    <p class="lead">Add as many as you like: yours, Sam's, work, shared ones. Each one needs its private iCal link.</p>
+    <div class="item"><b>${esc(fam.name)}</b> is kept by the dashboard. Emailed and on-screen events go here. Nothing to set up.</div>
+    ${links.map(({ c, i }) => `<div class="item">
+      <button class="x" type="button" data-del-cal="${i}" aria-label="Remove ${esc(c.name || 'calendar')}">×</button>
+      <div class="row" style="margin-right:40px"><label style="margin-top:0">Name<input type="text" data-cal-name="${i}" value="${esc(c.name)}" placeholder="Alex Work" maxlength="40"></label>
+      <label style="margin-top:0">Belongs to<select data-cal-person="${i}"><option value="">No one (shared)</option>${S.people.map(p => `<option ${c.person === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
+      <label>iCal link<input type="url" data-cal-ics="${i}" value="${esc(c.ics || '')}" placeholder="https://calendar.google.com/calendar/ical/..." autocomplete="off" spellcheck="false"></label>
+      ${c.person && personColor(c.person) ? `<div class="msg">Shows in ${esc(c.person)}'s color.</div>` : `<label>Color</label>${swatches(c.color, `data-cal-color="${i}"`)}`}
+      <label class="toggle" style="margin-top:14px">Quiet calendar<input type="checkbox" data-cal-quiet="${i}" ${c.quiet ? 'checked' : ''}></label>
+      <div class="quiet-note">Shows lighter and only fills spare room, so it never pushes other events into "+ more". Good for holidays.</div>
+      <div class="row" style="margin-top:12px"><button class="btn small" type="button" data-test-cal="${i}" style="flex:0 0 auto">Test link</button><div class="msg" id="calMsg${i}" style="margin:0;align-self:center"></div></div>
+    </div>`).join('')}
+    <div class="row" style="margin-top:16px"><button class="btn" id="addCal" type="button" style="flex:0 0 auto">+ Add a calendar</button>${hasHol ? '' : '<button class="btn ghost" id="addHol" type="button" style="flex:0 0 auto">+ US Holidays</button>'}</div>
+    <details><summary>Where do I find the iCal link?</summary>
+      <p style="margin:6px 0 4px"><b>Google Calendar</b> (on a computer)</p>
+      <ol><li>Open calendar.google.com, click the gear, then Settings.</li><li>On the left, click the calendar's name.</li><li>Scroll to "Integrate calendar" and copy <b>Secret address in iCal format</b>.</li></ol>
+      <p style="margin:6px 0 4px"><b>Outlook</b></p>
+      <ol><li>outlook.com, Settings, Calendar, Shared calendars.</li><li>Under "Publish a calendar", pick the calendar and "Can view all details", then Publish.</li><li>Copy the <b>ICS</b> link.</li></ol>
+      <p style="margin:6px 0 4px"><b>iCloud</b></p>
+      <ol><li>In the Calendar app, tap the info button next to the calendar.</li><li>Turn on Public Calendar and copy the link (it starts with webcal://).</li></ol>
+      <p style="margin:6px 0 12px;color:var(--muted)">Tip: copy the link on your phone, send it to yourself, and paste it here on the tablet.</p>
+    </details>`;
+  },
+
+  filters: () => {
+    const ideas = FILTER_IDEAS.filter(([n]) => !S.filters.some(f => [n.toLowerCase(), I18N.tr(n).toLowerCase()].includes(f.name.toLowerCase())));
+    return `
+    <h2>Your filters</h2>
+    <p class="lead">Make your own buttons for the top of the calendar, like Trips, School or Appointments. On the tablet, tap any event and pick its filters. Tap a filter button to see only those events. Your calendars move into the Calendars menu next to them.</p>
+    ${S.filters.map((f, i) => `<div class="item">
+      <button class="x" type="button" data-del-filter="${i}" aria-label="Remove ${esc(f.name || 'filter')}">×</button>
+      <label style="margin-top:0;margin-right:40px">Name<input type="text" data-filter-name="${i}" value="${esc(f.name)}" placeholder="Trips" maxlength="30"></label>
+      <label>Icon (shown before the event's name)</label>
+      <div class="emojis" role="group" aria-label="Icon">${FILTER_EMOJI.map(x => `<button type="button" data-filter-emoji="${i}" data-emoji="${x}" aria-pressed="${(f.emoji || '') === x}">${x || 'None'}</button>`).join('')}</div>
+      <label>Color (events in this filter take this color)</label>
+      <div class="swatches" role="group" aria-label="Color"><button type="button" class="nocolor" data-filter-color="${i}" data-color="" aria-pressed="${!f.color}">Keep event's color</button>${PALETTE.map(c => `<button type="button" data-filter-color="${i}" data-color="${c}" aria-label="Color ${c}" aria-pressed="${c === f.color}" style="background:${c}"></button>`).join('')}${customBtn(f.color, `data-filter-color="${i}"`)}</div><div class="cw-host" hidden></div>
+    </div>`).join('')}
+    <button class="btn" id="addFilter" type="button" style="margin-top:16px">+ Add a filter</button>
+    ${ideas.length ? `<div style="margin-top:16px;color:var(--muted);font-size:15px">Quick add</div><div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">${ideas.map(([n, em], k) => `<button class="btn small ghost" type="button" data-idea="${esc(n)}" style="flex:0 0 auto">${em} <span>${esc(I18N.tr(n))}</span></button>`).join('')}</div>` : ''}
+    ${S.filters.length ? '' : '<div class="msg">No filters yet. That is fine; the calendar then just shows the Calendars menu.</div>'}`;
+  },
+
+  email: () => {
+    const e = S.email_inbox, senders = S.people.flatMap(p => (p.emails || []).map(m => `${esc(m)} (${esc(p.name)})`));
+    return `
+    <h2>Forward emails to the Family calendar</h2>
+    <p class="lead">Forward an invite, reservation or school email to the dashboard's own Gmail address, and the event shows up on its own. Optional; you can turn it on later.</p>
+    <label class="toggle">Add events by forwarding emails<input type="checkbox" id="emOn" ${e.enabled ? 'checked' : ''}></label>
+    <div id="emBody" ${e.enabled ? '' : 'hidden'}>
+      <details ${e.username ? '' : 'open'}><summary>First, make a Gmail just for the dashboard</summary><ol>
+        <li>Create a new Gmail account, for example <code>yourlastname.dashboard@gmail.com</code>.</li>
+        <li>In that account: myaccount.google.com, Security, turn on <b>2-Step Verification</b>.</li>
+        <li>Go to <code>myaccount.google.com/apppasswords</code>, name it "Family Dashboard", and copy the 16-letter password.</li></ol></details>
+      <label>Dashboard's Gmail address<input type="email" id="emUser" value="${esc(e.username)}" placeholder="yourlastname.dashboard@gmail.com" autocomplete="off"></label>
+      <label>App password<input type="password" id="emPass" value="" placeholder="${e.has_app_password ? 'Saved. Leave blank to keep it.' : '16 letters, spaces are fine'}" autocomplete="off"></label>
+      <div class="row" style="margin-top:12px"><button class="btn small" type="button" id="emTest" style="flex:0 0 auto">Test connection</button><div class="msg" id="emMsg" style="margin:0;align-self:center"></div></div>
+      <div class="item"><b>Who can send to it</b><div style="color:var(--muted);font-size:15px;margin-top:4px">${senders.length ? senders.join('<br>') : 'Add email addresses to people on the People step.'}</div>
+        <label>Other allowed addresses (optional)<input type="email" id="emExtra" value="${esc((e.allowed_senders || []).join(', '))}" placeholder="shared@family.com" multiple></label>
+        <div style="color:var(--muted);font-size:14px;margin-top:8px">Emails from anyone else are ignored and never show up on the dashboard. Put [Sam] or [Everyone] in the subject to file an event for someone else.</div>
+        <label class="toggle" style="font-size:16px;margin-top:6px">Reply to unknown senders that their email wasn't added<input type="checkbox" id="emBounce" ${e.bounce_unknown_senders === false ? '' : 'checked'}></label>
+        <div style="color:var(--muted);font-size:14px">At most once a day per sender. Newsletters and no-reply addresses never get a reply.</div></div>
+      <details><summary>Smarter reading with Claude (optional)</summary>
+        <p style="color:var(--muted);font-size:15px;margin:4px 0 8px">The built-in reader handles most emails. For messy ones, Claude can read them instead. Needs an API key from console.anthropic.com; each email costs a fraction of a cent.</p>
+        <label class="toggle" style="font-size:16px">Use Claude to read emails<input type="checkbox" id="emClaude" ${e.use_claude ? 'checked' : ''}></label>
+        <label style="margin-bottom:14px">Anthropic API key<input type="password" id="emKey" value="" placeholder="${e.has_api_key ? 'Saved. Leave blank to keep it.' : 'sk-ant-...'}" autocomplete="off"></label>
+      </details>
+    </div>`;
+  },
+
+  screen: () => `
+    <h2>Screen settings</h2>
+    <p class="lead">You can change these any time.</p>
+    <label>Language / Idioma<select id="langSel"><option value="en" ${S.language === 'es' ? '' : 'selected'}>English</option><option value="es" ${S.language === 'es' ? 'selected' : ''}>Español</option></select></label>
+    <label>Show planes within <span id="radVal">${S.flights.radius_miles} miles</span><input type="range" id="rad" min="3" max="25" step="1" value="${S.flights.radius_miles}"></label>
+    <label class="toggle" style="margin-top:18px">Night mode: dark screen and dimming<input type="checkbox" id="nightOn" ${S.night_dim.enabled ? 'checked' : ''}></label>
+    <div class="row" id="nightTimes" ${S.night_dim.enabled ? '' : 'hidden'}><label>Starts at<input type="time" id="nStart" value="${esc(S.night_dim.start)}"></label><label>Ends at<input type="time" id="nEnd" value="${esc(S.night_dim.end)}"></label></div>
+    <div id="nightBlackRow" ${S.night_dim.enabled ? '' : 'hidden'}><label class="toggle" style="margin-top:12px">Black screen overnight<input type="checkbox" id="nightBlack" ${S.night_dim.blackout ? 'checked' : ''}></label>
+    <div style="color:var(--muted);font-size:15px">During night mode, after a minute untouched, the screen goes fully black. Tap anywhere to wake it.</div></div>
+    <label class="toggle" style="margin-top:18px">Show events that are on more than one calendar only once<input type="checkbox" id="mergeOn" ${S.merge_duplicates === false ? '' : 'checked'}></label>
+    <div style="color:var(--muted);font-size:15px">For example, a dinner on both your calendar and Sam's shows once, with a dot for each calendar.</div>
+    <label class="toggle" style="margin-top:18px">Weather alerts from the National Weather Service<input type="checkbox" id="alertsOn" ${S.weather_alerts === false ? '' : 'checked'}></label>
+    <div style="color:var(--muted);font-size:15px">Warnings and advisories for your area show as a bar above the calendar.</div>
+    <label>When nobody touches the screen, go back to this month after
+      <select id="idleMin">${[[0, 'Never'], [1, '1 minute'], [3, '3 minutes'], [5, '5 minutes'], [10, '10 minutes']].map(([v, l]) => `<option value="${v}" ${(S.idle_minutes == null ? 3 : +S.idle_minutes) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`,
+
+  widgets: () => {
+    if (!B) return '<h2>Widgets</h2><p class="lead">Loading...</p>';
+    const W = [['clock', 'Clock'], ['weather', 'Weather'], ['flights', 'Flights'], ['upnext', 'Up next'], ['countdown', 'Countdown'], ['note', 'Family note'], ['meals', 'Meal plan'], ['hue', 'Lights'], ['world', 'World clock']];
+    const zones = [['', 'None'], ['Pacific/Honolulu', 'Honolulu'], ['America/Anchorage', 'Anchorage'], ['America/Los_Angeles', 'Los Angeles'], ['America/Denver', 'Denver'], ['America/Phoenix', 'Phoenix'], ['America/Chicago', 'Chicago'], ['America/New_York', 'New York'], ['America/Puerto_Rico', 'San Juan'], ['America/Mexico_City', 'Mexico City'], ['America/Sao_Paulo', 'São Paulo'], ['Europe/London', 'London'], ['Europe/Dublin', 'Dublin'], ['Europe/Paris', 'Paris'], ['Europe/Berlin', 'Berlin'], ['Europe/Madrid', 'Madrid'], ['Europe/Rome', 'Rome'], ['Europe/Athens', 'Athens'], ['Africa/Cairo', 'Cairo'], ['Asia/Dubai', 'Dubai'], ['Asia/Kolkata', 'India'], ['Asia/Singapore', 'Singapore'], ['Asia/Shanghai', 'Shanghai'], ['Asia/Tokyo', 'Tokyo'], ['Asia/Seoul', 'Seoul'], ['Australia/Sydney', 'Sydney'], ['Pacific/Auckland', 'Auckland']];
+    const lay = (B.layout || []).slice(0, 3); while (lay.length < 3) lay.push('');
+    const wz = (B.world || []).slice(0, 3); while (wz.length < 3) wz.push({ zone: '' });
+    return `
+    <h2>Widgets</h2>
+    <p class="lead">What shows in the three spots on the left, top to bottom. You can also press and hold a card on the dashboard to swap it.</p>
+    ${lay.map((w, i) => `<label>Spot ${i + 1}<select data-spot="${i}">${W.map(([v, l]) => `<option value="${v}" ${v === w ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}
+    <h2 style="font-size:24px;margin-top:26px">World clock cities</h2>
+    ${wz.map((z, i) => `<label>City ${i + 1}<select data-wzone="${i}">${zones.map(([v, l]) => `<option value="${v}" ${v === z.zone ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}`;
+  },
+
+  lights: () => {
+    if (!H) return '<h2>Philips Hue</h2><p class="lead">Checking the Hue Bridge...</p>';
+    if (!H.paired) return `
+    <h2>Philips Hue</h2>
+    <p class="lead">Control your Hue lights from the Lights widget. Works on your home Wi-Fi, no Hue account needed.</p>
+    <ol style="margin:0 0 6px;padding-left:22px;line-height:1.9"><li>Press the round button on top of the Hue Bridge.</li><li>Within 30 seconds, tap Connect.</li></ol>
+    <label>Bridge address (leave empty to find it automatically)<input type="text" id="hueIp" placeholder="192.168.1.20" autocomplete="off"></label>
+    <div class="row" style="margin-top:14px"><button class="btn primary" type="button" id="huePair" style="flex:0 0 auto">Connect</button><div class="msg" id="hueMsg" style="margin:0;align-self:center"></div></div>`;
+    const c = H.chosen || [];
+    return `
+    <h2>Philips Hue</h2>
+    <p class="lead">Connected to the bridge at ${esc(H.bridge_ip || '')}. ${H.error ? `<span class="dirty">${esc(H.error)}</span>` : ''}</p>
+    <label style="margin-top:0">Rooms to show on the Lights widget</label>
+    ${(H.rooms || []).map(r => `<label class="toggle">${esc(r.name)}${r.type === 'Zone' ? ' (zone)' : ''}<input type="checkbox" data-hroom="${esc(r.id)}" ${(c.length ? c.includes(r.id) : r.type === 'Room') ? 'checked' : ''}></label>`).join('') || '<p class="lead">No rooms found.</p>'}
+    <div class="row" style="margin-top:16px"><button class="btn primary" type="button" id="hueRooms" style="flex:0 0 auto">Save rooms</button><button class="btn ghost" type="button" id="hueForget" style="flex:0 0 auto">Disconnect</button><div class="msg" id="hueMsg" style="margin:0;align-self:center"></div></div>`;
+  },
+
+  system: () => {
+    const u = U || {}, bks = (BK && BK.backups) || [];
+    return `
+    <h2>Updates and backups</h2>
+    <div class="sysrow"><div class="grow"><b>Version ${esc(u.current || (BK && BK.version) || '')}</b><small id="updNote">${u.downgrade ? `Live version ${esc(u.available)} is ready. Installing it moves this tablet off the Dev build.` : u.available ? `Version ${esc(u.available)} is ready${u.source === 'downloads' ? ' in Downloads' : ''}.` : u.error ? esc(u.error) : U ? "You're on the newest version." : 'Checking...'}</small></div>
+      <button class="btn" type="button" id="updCheck">Check again</button>${u.available ? `<button class="btn primary" type="button" id="updApply">${u.downgrade ? 'Switch to Live' : 'Install update'}</button>` : ''}</div>
+    <label>Update channel<select id="updChan">
+      <option value="live" ${S.update_channel !== 'dev' ? 'selected' : ''}>Live (stable, recommended)</option>
+      <option value="dev" ${S.update_channel === 'dev' ? 'selected' : ''}>Dev (newest features, may have bugs)</option></select></label>
+    <small class="hint">Dev gets test builds first. Switch back to Live any time, save, then tap Check again to return to the stable version.</small>
+    <label class="toggle" style="margin-top:12px">Install updates overnight<input type="checkbox" id="autoUpd" ${S.auto_update ? 'checked' : ''}></label>
+    <small class="hint">Checks your update channel once a day. With this on, a new version installs by itself between 3 and 5 AM, after a backup. With it off, a dot shows on the gear and you tap Install update here.</small>
+    <label>Custom update link (leave blank to use the channel)<input type="url" id="updUrl" value="${esc(S.update_url || '')}" placeholder="${esc(u.link || 'https://...')}" autocomplete="off" spellcheck="false"></label>
+    <div class="quiet-note">If GitHub can't be reached, "Install update" uses the highest version Family Dashboard zip in this tablet's Downloads folder.</div>
+    <h2 style="font-size:24px;margin-top:26px">Backups</h2>
+    <p class="lead" style="margin-bottom:8px">Your settings, Family calendar, widgets and on-screen changes are backed up every night. The last three weeks are kept.</p>
+    <div class="row" style="margin-bottom:8px"><button class="btn" type="button" id="bkNow" style="flex:0 0 auto">Back up now</button><div class="msg" id="bkMsg" style="margin:0;align-self:center"></div></div>
+    ${bks.length ? bks.slice(0, 12).map(b => `<div class="bk"><span>${esc(fmtBk(b))}</span><button class="btn small ghost" type="button" data-restore="${esc(b.name)}">Restore</button></div>`).join('') : '<p class="lead">No backups yet. The first one is made tonight.</p>'}
+    <h2 style="font-size:24px;margin-top:26px">Restart</h2>
+    <div class="sysrow"><div class="grow">Restart the dashboard program. It also restarts on its own if it ever stops.</div><button class="btn" type="button" id="restartBtn">Restart now</button></div>`;
+  },
+
+  review: () => {
+    const links = S.calendars.filter(c => c.source !== 'dashboard');
+    const e = S.email_inbox;
+    const row = (k, v, i) => `<div><b>${k}</b><span>${v}</span><a data-go="${i}" role="button" tabindex="0">Edit</a></div>`;
+    return `
+    <h2>Ready to save</h2>
+    <p class="lead">Check everything, then save. The dashboard opens right after.</p>
+    <div class="sum">
+      ${row('Home', `${esc(S.location.name)} <span style="color:var(--muted)">(${esc(S.timezone || '')})</span>`, 1)}
+      ${row('People', S.people.length ? S.people.map(p => `<span class="chip"><i style="background:${p.color}"></i>${esc(p.name)}</span>`).join('') : 'No one yet, everything shows as Family', 2)}
+      ${row('Calendars', [S.calendars.find(c => c.source === 'dashboard')].concat(links).map(c => `<span class="chip"><i style="background:${esc(personColor(c.person) || c.color)}"></i>${esc(c.name)}${c.person ? ' (' + esc(c.person) + ')' : ''}</span>`).join(''), 3)}
+      ${row('Filters', S.filters.length ? S.filters.map(f => `<span class="chip">${f.color ? `<i style="background:${esc(f.color)}"></i>` : ''}${esc(f.emoji ? f.emoji + ' ' : '')}${esc(f.name)}</span>`).join('') : 'None', 4)}
+      ${row('Email forwarding', e.enabled ? `On, using ${esc(e.username)}` : 'Off', 5)}
+      ${row('Screen', `Planes within ${S.flights.radius_miles} miles. Duplicates ${S.merge_duplicates === false ? 'shown separately' : 'combined'}. Night mode ${S.night_dim.enabled ? ampm(S.night_dim.start) + ' to ' + ampm(S.night_dim.end) : 'off'}.`, 6)}
+    </div>
+    <div id="saveErr"></div>`;
+  }
+};
+
+/* ---------- read inputs back into state before leaving a step ---------- */
+function collect() {
+  const name = STEPS[step];
+  if (name === 'location' && $('locName')) S.location.name = $('locName').value.trim() || S.location.name;
+  if (name === 'people') {
+    S.people.forEach((p, i) => {
+      const n = document.querySelector(`[data-person-name="${i}"]`), m = document.querySelector(`[data-person-emails="${i}"]`);
+      if (n) p.name = n.value.trim();
+      if (m) p.emails = m.value.split(/[,\s;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+    });
+  }
+  if (name === 'calendars') {
+    S.calendars.forEach((c, i) => {
+      if (c.source === 'dashboard') return;
+      const n = document.querySelector(`[data-cal-name="${i}"]`), l = document.querySelector(`[data-cal-ics="${i}"]`), p = document.querySelector(`[data-cal-person="${i}"]`);
+      if (n) c.name = n.value.trim(); if (l) c.ics = l.value.trim(); if (p) c.person = p.value || undefined;
+      const q = document.querySelector(`[data-cal-quiet="${i}"]`); if (q) c.quiet = q.checked;
+      if (c.person && personColor(c.person)) c.color = personColor(c.person);
+    });
+  }
+  if (name === 'filters') {
+    S.filters.forEach((f, i) => { const n = document.querySelector(`[data-filter-name="${i}"]`); if (n) f.name = n.value.trim(); });
+  }
+  if (name === 'email' && $('emOn')) {
+    const e = S.email_inbox;
+    e.enabled = $('emOn').checked;
+    if ($('emUser')) e.username = $('emUser').value.trim();
+    if ($('emPass') && $('emPass').value.trim()) e.app_password = $('emPass').value.trim();
+    if ($('emExtra')) e.allowed_senders = $('emExtra').value.split(/[,\s;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+    if ($('emClaude')) e.use_claude = $('emClaude').checked;
+    if ($('emBounce')) e.bounce_unknown_senders = $('emBounce').checked;
+    if ($('emKey') && $('emKey').value.trim()) e.anthropic_api_key = $('emKey').value.trim();
+  }
+  if (name === 'screen' && $('rad')) {
+    S.flights.radius_miles = +$('rad').value;
+    S.night_dim.enabled = $('nightOn').checked;
+    if ($('nightBlack')) S.night_dim.blackout = $('nightBlack').checked;
+    S.night_dim.start = $('nStart').value || S.night_dim.start;
+    S.night_dim.end = $('nEnd').value || S.night_dim.end;
+    S.merge_duplicates = $('mergeOn').checked;
+    if ($('alertsOn')) S.weather_alerts = $('alertsOn').checked;
+    if ($('langSel')) S.language = $('langSel').value;
+    if ($('idleMin')) S.idle_minutes = +$('idleMin').value;
+  }
+}
+
+/* ---------- checks before moving on ---------- */
+function problems() {
+  const name = STEPS[step];
+  if (name === 'location' && (!S.location || S.location.lat == null)) return 'Pick a location first.';
+  if (name === 'people') {
+    const named = S.people.filter(p => p.name);
+    const low = named.map(p => p.name.toLowerCase());
+    if (low.some((n, i) => low.indexOf(n) !== i)) return 'Two people have the same name.';
+    if (low.includes('everyone')) return '"Everyone" is used for family events. Pick another name.';
+    const bad = S.people.flatMap(p => p.emails || []).filter(m => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m));
+    if (bad.length) return 'This email address looks wrong: ' + bad[0];
+    S.people = named;
+  }
+  if (name === 'calendars') {
+    const unnamed = S.calendars.find(c => c.source !== 'dashboard' && c.ics && !c.name);
+    if (unnamed) return 'Give each calendar a name, like "Alex Work" or "Sam".';
+    const bad = S.calendars.find(c => c.source !== 'dashboard' && c.ics && !/^(https?|webcal):\/\//i.test(c.ics));
+    if (bad) return `The link for "${bad.name || 'a calendar'}" should start with https:// or webcal://`;
+    S.calendars = S.calendars.filter(c => c.source === 'dashboard' || c.ics);
+  }
+  if (name === 'filters') {
+    S.filters = S.filters.filter(f => f.name);
+    const low = S.filters.map(f => f.name.toLowerCase());
+    if (low.some((n, i) => low.indexOf(n) !== i)) return 'Two filters have the same name.';
+    if (low.includes('all')) return '"All" is already a button. Pick another name.';
+  }
+  if (name === 'email' && S.email_inbox.enabled) {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(S.email_inbox.username || '')) return "Enter the dashboard's Gmail address, or turn forwarding off.";
+    if (!S.email_inbox.app_password && !S.email_inbox.has_app_password) return 'Enter the app password, or turn forwarding off.';
+  }
+  return '';
+}
+
+/* ---------- settings mode ---------- */
+const SECTIONS = [['location', 'Home'], ['people', 'People'], ['calendars', 'Calendars'], ['filters', 'Filters'], ['widgets', 'Widgets'], ['lights', 'Lights'], ['email', 'Email'], ['screen', 'Screen'], ['system', 'Updates and backups']];
+let SETTINGS = false, section = 'location', B = null, H = null, U = null, BK = null, dirty = false, boardDirty = false;
+const fmtBk = b => { const d = new Date(b.time); return (isNaN(d) ? b.name : d.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + (/before-restore/.test(b.name) ? ' (before a restore)' : /\d{6}\.zip$/.test(b.name) ? ' (manual)' : ''); };
+function drawSettings() {
+  $('tabs').innerHTML = SECTIONS.map(([k, l]) => `<button type="button" role="tab" data-sec="${k}" aria-selected="${k === section}">${l}</button>`).join('');
+  $('step').innerHTML = VIEWS[section]();
+  $('stepNote').innerHTML = dirty || boardDirty ? '<span class="dirty">Unsaved changes</span>' : '';
+  if (section === 'widgets' && !B) api.board().then(r => { B = r.board; if (section === 'widgets') drawSettings(); });
+  if (section === 'lights' && !H) api.hue().then(r => { H = r; if (section === 'lights') drawSettings(); }).catch(e => { H = { paired: false }; drawSettings(); });
+  if (section === 'system' && !BK) { api.backups().then(r => { BK = r; if (section === 'system') drawSettings(); }); api.updCheck().then(r => { U = r; if (section === 'system') drawSettings(); }).catch(() => { U = { error: "Couldn't check for updates." }; if (section === 'system') drawSettings(); }); }
+}
+function collectSettings() {
+  collect();
+  if (section === 'widgets' && B) {
+    const lay = [...document.querySelectorAll('[data-spot]')].map(x => x.value);
+    const zones = [...document.querySelectorAll('[data-wzone]')].map(x => ({ zone: x.value, label: x.options[x.selectedIndex].text })).filter(z => z.zone);
+    if (JSON.stringify(lay) !== JSON.stringify((B.layout || []).slice(0, 3)) || JSON.stringify(zones.map(z => z.zone)) !== JSON.stringify((B.world || []).map(z => z.zone))) boardDirty = true;
+    B.layout = lay; B.world = zones;
+  }
+  if (section === 'system' && $('updUrl')) S.update_url = $('updUrl').value.trim();
+  if (section === 'system' && $('autoUpd')) S.auto_update = $('autoUpd').checked;
+  if (section === 'system' && $('updChan')) S.update_channel = $('updChan').value;
+}
+async function saveSettings() {
+  collectSettings();
+  const p = problems(); if (p) { showErr(p); return; }
+  if (section === 'widgets' && B) {
+    const lay = B.layout.filter(Boolean);
+    if (new Set(lay).size !== lay.length) { showErr('Each widget can only be in one spot.'); return; }
+  }
+  const btn = $('next'); btn.disabled = true; btn.textContent = 'Saving...';
+  try {
+    const r = await api.save(payload());
+    if (!r.ok) throw new Error((r.errors || ['Could not save.']).join(' '));
+    if (boardDirty && B) { await api.saveBoard({ layout: B.layout.filter(Boolean), world: B.world }); }
+    dirty = false; boardDirty = false;
+    $('stepNote').innerHTML = '<span class="saved">Saved. The dashboard picks this up right away.</span>';
+  } catch (e) { showErr(e.message); }
+  btn.disabled = false; btn.textContent = 'Save changes';
+}
+function waitForRestart(note) {
+  $('step').innerHTML = `<h2>${esc(note)}</h2><p class="lead">This takes a few seconds. The page reloads on its own.</p>`;
+  $('next').disabled = true;
+  if (DEMO) { setTimeout(() => location.reload(), 1500); return; }
+  const t0 = Date.now();
+  setTimeout(function poll() {
+    fetch('/api/config', { cache: 'no-store' }).then(r => { if (r.ok) location.reload(); else throw 0; })
+      .catch(() => { if (Date.now() - t0 < 120000) setTimeout(poll, 1500); else $('step').innerHTML += '<div class="err">It hasn\'t come back yet. Run start.sh in Termux, or restart the tablet.</div>'; });
+  }, 2500);
+}
+
+/* ---------- drawing ---------- */
+function draw() {
+  if (SETTINGS) { drawSettings(); return; }
+  $('step').innerHTML = VIEWS[STEPS[step]]();
+  $('dots').innerHTML = STEPS.map((_, i) => `<i class="${i === step ? 'on' : i < step ? 'done' : ''}"></i>`).join('');
+  $('back').style.visibility = step ? 'visible' : 'hidden';
+  $('next').textContent = step === 0 ? "Let's go" : step === STEPS.length - 1 ? 'Save and open dashboard' : 'Next';
+  $('stepNote').textContent = step && step < STEPS.length - 1 ? `Step ${step} of ${STEPS.length - 2}` : '';
+  window.scrollTo(0, 0);
+}
+function go(n) { collect(); step = Math.max(0, Math.min(STEPS.length - 1, n)); draw(); }
+
+$('back').onclick = () => go(step - 1);
+$('tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-sec]'); if (!b) return;
+  collectSettings(); section = b.dataset.sec; drawSettings(); window.scrollTo(0, 0);
+});
+$('next').onclick = async () => {
+  if (SETTINGS) { saveSettings(); return; }
+  collect();
+  const p = problems();
+  if (p) { showErr(p); return; }
+  if (step < STEPS.length - 1) { step++; draw(); return; }
+  const btn = $('next'); btn.disabled = true; btn.textContent = 'Saving...';
+  try {
+    const r = await api.save(payload());
+    if (!r.ok) throw new Error((r.errors || ['Could not save.']).join(' '));
+    btn.textContent = 'Saved';
+    location.href = DEMO ? 'dashboard.html' + (location.search || '?demo=1') : '/';
+  } catch (e) { $('saveErr').innerHTML = `<div class="err">${esc(e.message)}</div>`; btn.disabled = false; btn.textContent = 'Save and open dashboard'; }
+};
+function showErr(t) {
+  let el = document.querySelector('#step .err');
+  if (!el) { el = document.createElement('div'); el.className = 'err'; $('step').appendChild(el); }
+  el.textContent = t; el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function payload() {
+  const b = JSON.parse(JSON.stringify(S));
+  b.calendars.forEach(c => { if (c.person && personColor(c.person)) c.color = personColor(c.person); });
+  return b;
+}
+
+/* ---------- clicks and typing inside a step ---------- */
+$('step').addEventListener('click', async e => {
+  const t = e.target.closest('button,a'); if (!t) return;
+  if (t.dataset.go) { go(+t.dataset.go); return; }
+  if (t.id === 'huePair') {
+    const m = $('hueMsg'); msg(m, 'Connecting...'); t.disabled = true;
+    try { const r = await api.huePair($('hueIp').value.trim()); if (r.ok) { H = null; drawSettings(); } else msg(m, r.error || "Couldn't connect.", false); }
+    catch (err) { msg(m, "Couldn't connect: " + err.message, false); }
+    t.disabled = false; return;
+  }
+  if (t.id === 'hueRooms') { const ids = [...document.querySelectorAll('[data-hroom]:checked')].map(x => x.dataset.hroom); H = await api.hueRooms(ids); drawSettings(); msg($('hueMsg'), 'Saved.', true); return; }
+  if (t.id === 'hueForget') { await api.hueForget(); H = null; drawSettings(); return; }
+  if (t.id === 'updCheck') { U = null; drawSettings(); api.updCheck().then(r => { U = r; drawSettings(); }).catch(() => { U = { error: "Couldn't check for updates." }; drawSettings(); }); return; }
+  if (t.id === 'updApply') {
+    if (!confirmTap(t, 'Tap again to install')) return;
+    t.disabled = true; $('updNote').textContent = 'Installing...';
+    try { const r = await api.updApply(); if (!r.ok) throw new Error(r.error || 'The update failed.'); waitForRestart('Installing version ' + (r.version || U.available)); }
+    catch (err) { $('updNote').innerHTML = `<span class="dirty">${esc(err.message)}</span>`; t.disabled = false; }
+    return;
+  }
+  if (t.id === 'bkNow') { msg($('bkMsg'), 'Backing up...'); const r = await api.backupNow(); BK = { backups: r.backups, version: BK && BK.version }; drawSettings(); msg($('bkMsg'), 'Backed up.', true); return; }
+  if (t.dataset.restore) {
+    if (!confirmTap(t, 'Tap again to restore')) return;
+    try { const r = await api.restore(t.dataset.restore); if (!r.ok) throw new Error(r.error); waitForRestart('Restoring the backup'); } catch (err) { msg($('bkMsg'), err.message, false); }
+    return;
+  }
+  if (t.id === 'restartBtn') { await api.restart(); waitForRestart('Restarting the dashboard'); return; }
+  if (t.dataset.custom) {
+    collect();
+    const row = t.closest('.swatches'), host = row.nextElementSibling;
+    let obj = null;
+    if (t.dataset.personColor !== undefined) obj = S.people[+t.dataset.personColor];
+    else if (t.dataset.calColor !== undefined) obj = S.calendars[+t.dataset.calColor];
+    else if (t.dataset.filterColor !== undefined) obj = S.filters[+t.dataset.filterColor];
+    if (!obj || !host) return;
+    if (!host.hidden) { host.hidden = true; host.innerHTML = ''; return; }
+    colorWheel(host, obj.color || '#4f8cff', hex => t.style.setProperty('--cur', hex), hex => {
+      obj.color = hex; row.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === t ? 'true' : 'false'));
+      t.style.setProperty('--cur', hex);
+    });
+    return;
+  }
+  if (t.id === 'placeGo') return searchPlace();
+  if (t.id === 'geo') return useGeo();
+  if (t.dataset.place) {
+    const r = placeResults[+t.dataset.place];
+    S.location = { name: r.name, lat: r.lat, lon: r.lon };
+    if (r.timezone) S.timezone = r.timezone;
+    draw(); return;
+  }
+  if (t.id === 'addPerson') { collect(); S.people.push({ name: '', color: nextColor(), emails: [] }); draw(); const ins = document.querySelectorAll('[data-person-name]'); ins[ins.length - 1].focus(); return; }
+  if (t.dataset.delPerson) { collect(); const gone = S.people.splice(+t.dataset.delPerson, 1)[0]; S.calendars.forEach(c => { if (c.person === gone.name) c.person = undefined; }); draw(); return; }
+  if (t.dataset.personColor) { collect(); S.people[+t.dataset.personColor].color = t.dataset.color; draw(); return; }
+  if (t.id === 'addCal') { collect(); S.calendars.push({ name: '', color: PALETTE[(S.calendars.length + 3) % PALETTE.length], ics: '' }); draw(); const ins = document.querySelectorAll('[data-cal-name]'); ins[ins.length - 1].focus(); return; }
+  if (t.id === 'addHol') { collect(); S.calendars.push({ name: 'US Holidays', color: '#e0913a', ics: HOLIDAYS }); draw(); return; }
+  if (t.dataset.delCal) { collect(); S.calendars.splice(+t.dataset.delCal, 1); draw(); return; }
+  if (t.dataset.calColor) { collect(); S.calendars[+t.dataset.calColor].color = t.dataset.color; draw(); return; }
+  if (t.id === 'addFilter') { collect(); S.filters.push({ name: '', color: '', emoji: '' }); draw(); const ins = document.querySelectorAll('[data-filter-name]'); ins[ins.length - 1].focus(); return; }
+  if (t.dataset.idea) { collect(); const idea = FILTER_IDEAS.find(x => x[0] === t.dataset.idea); S.filters.push({ name: I18N.tr(idea[0]), emoji: idea[1], color: idea[2] }); draw(); return; }
+  if (t.dataset.delFilter) { collect(); S.filters.splice(+t.dataset.delFilter, 1); draw(); return; }
+  if (t.dataset.filterEmoji) { collect(); S.filters[+t.dataset.filterEmoji].emoji = t.dataset.emoji; draw(); return; }
+  if (t.dataset.filterColor) { collect(); S.filters[+t.dataset.filterColor].color = t.dataset.color; draw(); return; }
+  if (t.dataset.testCal) {
+    collect(); const i = +t.dataset.testCal, out = $('calMsg' + i);
+    msg(out, 'Checking...'); t.disabled = true;
+    try {
+      const r = await api.testCal(S.calendars[i].ics);
+      if (r.ok) {
+        msg(out, `Works. ${r.upcoming} event${r.upcoming === 1 ? '' : 's'} in the next 30 days${r.name ? ' in "' + r.name + '"' : ''}.`, true);
+        if (!S.calendars[i].name && r.name) { S.calendars[i].name = r.name; const n = document.querySelector(`[data-cal-name="${i}"]`); if (n) n.value = r.name; }
+      } else msg(out, r.error, false);
+    } catch (err) { msg(out, 'Could not test it: ' + err.message, false); }
+    t.disabled = false; return;
+  }
+  if (t.id === 'emTest') {
+    collect(); const out = $('emMsg'); msg(out, 'Signing in...'); t.disabled = true;
+    try {
+      const r = await api.testEmail({ imap_host: S.email_inbox.imap_host, username: S.email_inbox.username, app_password: S.email_inbox.app_password || '' });
+      msg(out, r.ok ? 'Connected. The dashboard can read this inbox.' : r.error, !!r.ok);
+    } catch (err) { msg(out, 'Could not test it: ' + err.message, false); }
+    t.disabled = false;
+  }
+});
+function confirmTap(btn, label) {
+  if (btn.dataset.sure) return true;
+  btn.dataset.sure = '1'; const was = btn.textContent; btn.textContent = label;
+  setTimeout(() => { if (btn.isConnected) { delete btn.dataset.sure; btn.textContent = was; } }, 4000);
+  return false;
+}
+$('step').addEventListener('input', () => { if (SETTINGS && !dirty) { dirty = true; $('stepNote').innerHTML = '<span class="dirty">Unsaved changes</span>'; } });
+$('step').addEventListener('change', e => {
+  if (e.target.id === 'emOn') { $('emBody').hidden = !e.target.checked; }
+  if (e.target.id === 'nightOn') { $('nightTimes').hidden = !e.target.checked; if ($('nightBlackRow')) $('nightBlackRow').hidden = !e.target.checked; }
+  if (e.target.id === 'langSel') { S.language = e.target.value; I18N.apply(S.language); try { localStorage.setItem('fd_lang', S.language); } catch (_) {} }
+  if (e.target.dataset.calPerson !== undefined) { collect(); draw(); }
+});
+$('step').addEventListener('input', e => { if (e.target.id === 'rad') $('radVal').textContent = e.target.value + ' miles'; });
+$('step').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'placeQ') { e.preventDefault(); searchPlace(); }
+  if (e.key === 'Enter' && e.target.dataset.go) go(+e.target.dataset.go);
+});
+
+let placeResults = [];
+async function searchPlace() {
+  const q = $('placeQ').value.trim(); if (q.length < 2) { msg($('placeMsg'), 'Type a city or ZIP code.', false); return; }
+  msg($('placeMsg'), 'Searching...');
+  try {
+    const r = await api.places(q); placeResults = r.results || [];
+    $('placeRes').innerHTML = placeResults.map((p, i) => `<button type="button" data-place="${i}">${esc(p.label)}</button>`).join('');
+    msg($('placeMsg'), placeResults.length ? 'Tap your town.' : 'Nothing found. Try the city name and state.', placeResults.length ? undefined : false);
+  } catch (e) { msg($('placeMsg'), e.message + ' You can use the tablet location button instead.', false); }
+}
+function useGeo() {
+  if (!navigator.geolocation) { msg($('placeMsg'), "This browser can't share its location. Search instead.", false); return; }
+  msg($('placeMsg'), 'Asking for location...');
+  navigator.geolocation.getCurrentPosition(p => {
+    S.location = { name: S.location && S.location.name ? S.location.name : 'Home', lat: +p.coords.latitude.toFixed(4), lon: +p.coords.longitude.toFixed(4) };
+    S.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || S.timezone; draw();
+  }, () => msg($('placeMsg'), 'Location was blocked. Search for your town instead.', false), { timeout: 15000 });
+}
+
+/* ---------- start ---------- */
+api.load().catch(() => { DEMO = true; return sample(); }).then(cfg => {
+  S = cfg;
+  firstRun = !cfg.setup_complete;
+  S.people = S.people || []; S.calendars = S.calendars || [];
+  if (!S.calendars.some(c => c.source === 'dashboard')) S.calendars.unshift({ name: 'Family', color: '#2bb673', source: 'dashboard' });
+  S.email_inbox = Object.assign({ enabled: false, imap_host: 'imap.gmail.com', username: '', allowed_senders: [] }, S.email_inbox || {});
+  S.email_inbox.app_password = ''; S.email_inbox.anthropic_api_key = '';
+  S.flights = Object.assign({ radius_miles: 10 }, S.flights || {});
+  S.night_dim = Object.assign({ enabled: true, start: '22:30', end: '06:30' }, S.night_dim || {});
+  if (!S.timezone) S.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  if (firstRun && S.people.some(p => (p.emails || []).some(m => /your\.personal|sams\.email|example/.test(m)))) {
+    S.people.forEach(p => { p.emails = (p.emails || []).filter(m => !/your\.personal|sams\.email/.test(m)); });
+  }
+  if (firstRun && /your\.family\.dashboard/.test(S.email_inbox.username)) S.email_inbox.username = '';
+  S.calendars = S.calendars.filter(c => c.source === 'dashboard' || c.ics);
+  $('demoTag').hidden = !DEMO;
+  if (DEMO) { try { S.language = localStorage.getItem('fd_lang') || S.language; } catch (_) {} }
+  I18N.apply(S.language || 'en');
+  SETTINGS = !firstRun || P.has('settings');
+  if (SETTINGS) {
+    document.title = I18N.tr('Dashboard settings');
+    $('pageTitle').firstChild.textContent = 'Settings';
+    $('dots').hidden = true; $('tabs').hidden = false; $('doneLink').hidden = false;
+    $('doneLink').href = DEMO ? 'dashboard.html' + (location.search.replace(/[?&]settings\b/, '') || '?demo=1') : '/';
+    $('back').hidden = true; $('next').textContent = 'Save changes';
+    if (P.get('section') && SECTIONS.some(x => x[0] === P.get('section'))) section = P.get('section');
+  }
+  draw();
+});
+}
+</script>
+</body>
+</html>
