@@ -52,6 +52,11 @@ Three branches: `next` (private staging repo, work in progress), `dev` (public, 
 
 Decided by JC on Dec 19, 2026, to be built after the four weeks above. Not Planned yet: the Sunday task must not start it until JC approves the next roadmap.
 
+**Step 1, widget modules (about one Sunday build).** Give every widget the same self-contained shape: its drawing code, compact view, smallest size, settings, styles and Spanish text in one place, and one way for the layout to ask it to redraw at a new size. Resizing then works the same for every widget, and new widgets become one drop-in piece. Browser code only: the server stays one file, so tablets on Live 1.4 can still install it.
+- Done when: all nine widgets use the shared shape, the dashboard looks and works exactly as before, and every existing test passes.
+
+**Step 2 onward, resizing:**
+
 - Press and drag any side or corner of any card, the calendar included, to resize it.
 - Cards never overlap and never leave a gap: growing one shrinks its neighbours, and the layout always fills the screen, however it was resized.
 - Widgets can be added and removed; the others grow or shrink to fill the space.
