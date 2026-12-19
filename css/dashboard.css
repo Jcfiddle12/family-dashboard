@@ -360,6 +360,10 @@ body.night .dv-meta .who{filter:brightness(1.25)}
 .alertbar[hidden]{display:none}
 .cal.has-alert .inbox-btn{top:82px}
 .al-body{white-space:pre-wrap;font-size:15px;line-height:1.45;max-height:46vh;overflow-y:auto;margin-top:10px}
+#bugBtn[hidden]{display:none}
+.bug-sub{color:var(--muted);font-size:15px;margin:0 0 12px}
+.bug-qr{background:#fff;border-radius:16px;padding:10px;width:min(420px,70vw);margin:6px auto 12px}
+.bug-qr svg{display:block;width:100%;height:auto}
 .wn-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:30}
 .wn-back[hidden]{display:none}
 .wn{background:var(--panel);color:var(--ink);border-radius:22px;padding:28px 30px 22px;width:min(620px,90vw);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)}

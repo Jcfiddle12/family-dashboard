@@ -634,8 +634,14 @@ OLD_DEFAULT_URL = "https://api.airplanes.live/v2/point/{lat}/{lon}/{radius_nm}"
 _flight_state = {"good": None, "last_error": None}
 
 
+LOG_LINES = []  # the last lines of the log, for bug reports
+
+
 def _log(msg):
-    print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg, flush=True)
+    line = "%s %s" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg)
+    print(line, flush=True)
+    LOG_LINES.append(line)
+    del LOG_LINES[:-200]
 
 
 def fetch_aircraft(cfg, lat, lon, radius_nm):
@@ -2145,6 +2151,71 @@ def check_update(cfg):
 
 
 WHATSNEW_FILE = os.path.join(HERE, "whatsnew.json")
+BUG_FILE = os.path.join(HERE, "bug_reports.json")
+REPO_URL = "https://github.com/Jcfiddle12/family-dashboard"
+STARTED_AT = time.time()
+
+
+def is_dev_build():
+    """Dev builds are numbered 1.4.1, 1.4.2 ...; Live builds 1.4, 1.5 ..."""
+    return len(APP_VERSION.split(".")) >= 3
+
+
+def _scrub(text, cfg):
+    """Takes out anything private before a report leaves the tablet: links, email addresses,
+    people's and calendars' names, the home location."""
+    text = re.sub(r"(https?|webcal)://\S+", "[link]", str(text))
+    text = re.sub(r"[^@\s]+@[^@\s]+\.[^@\s]+", "[email]", text)
+    names = [p.get("name") for p in cfg.get("people", [])] + [c.get("name") for c in cfg.get("calendars", [])]
+    names += [cfg.get("location", {}).get("name"), (cfg.get("email_inbox") or {}).get("username")]
+    for n in sorted({n for n in names if n and len(n) > 1}, key=len, reverse=True):
+        text = re.sub(r"(?i)\b" + re.escape(n) + r"\b", "[name]", text)
+    return text
+
+
+def make_bug_report(cfg, body):
+    """Saves a report on the tablet and returns a link that opens it as a new GitHub issue."""
+    what = _scrub(_clean_str(body.get("text"), 1500), cfg).strip()
+    if not what:
+        raise ValueError("Say what went wrong first.")
+    page = body.get("page") if isinstance(body.get("page"), dict) else {}
+    platform = "Android" if "ANDROID_ROOT" in os.environ else ("Windows" if os.name == "nt" else sys.platform)
+    facts = [
+        "Build %s (%s channel)" % (APP_VERSION, update_channel(cfg).capitalize()),
+        "%s, Python %s, running %d min" % (platform, sys.version.split()[0], (time.time() - STARTED_AT) // 60),
+    ]
+    if page:
+        facts.append("Screen: %s view, %s, %s" % (_clean_str(page.get("view"), 20) or "?",
+                                                 _clean_str(page.get("size"), 20) or "?",
+                                                 "Spanish" if cfg.get("language") == "es" else "English"))
+    reports = read_json(BUG_FILE, [])
+    if not isinstance(reports, list):
+        reports = []
+    num = (reports[-1].get("id", 0) if reports else 0) + 1
+    log = []
+    if body.get("details", True):
+        log = [_scrub(l, cfg)[:160] for l in LOG_LINES[-12:]]
+    def build(lines):
+        b = "**What happened**\n%s\n\n**Build**\n%s\n" % (what, "\n".join("- " + f for f in facts))
+        if lines:
+            b += "\n**Recent log**\n```\n%s\n```\n" % "\n".join(lines)
+        return b + "\nReport #%d from the dashboard, %s." % (num, datetime.now().strftime("%b %d, %Y %I:%M %p"))
+    title = "%s: %s" % (APP_VERSION, what.splitlines()[0][:70])
+    text = build(log)
+    # keep the link short enough for a QR code a phone can read; drop log lines first
+    while log and len(urllib.parse.quote(title + text)) > 1600:
+        log = log[1:]
+        text = build(log)
+    if len(urllib.parse.quote(title + text)) > 1600:
+        text = build([])
+        while len(urllib.parse.quote(title + text)) > 1600 and len(what) > 50:
+            what = what[: int(len(what) * 0.8)] + "..."
+            text = build([])
+    url = REPO_URL + "/issues/new?" + urllib.parse.urlencode({"title": title, "body": text})
+    reports.append({"id": num, "made": datetime.now().isoformat(timespec="seconds"), "title": title, "body": text})
+    write_json(BUG_FILE, reports[-50:])
+    _log("Bug report #%d saved" % num)
+    return {"id": num, "title": title, "url": url}
 
 
 def whats_new():
@@ -2611,7 +2682,7 @@ class Handler(SimpleHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     # private links, passwords, lights and maintenance: only on the dashboard device
-    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/email")
+    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/email", "/api/bugreport")
 
     def blocked(self, path, cfg):
         if path.startswith(self.LOCAL_ONLY) and not self.is_local(cfg):
@@ -2658,6 +2729,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"Could not save: {e}"}, 400)
         if path == "/api/board":
             return self.send_json({"board": save_board(body)})
+        if path == "/api/bugreport":
+            if not is_dev_build():
+                return self.send_json({"error": "Bug reports are only on Dev builds."}, 404)
+            try:
+                return self.send_json(make_bug_report(cfg, body))
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
         if path == "/api/whatsnew/seen":
             whats_new_seen()
             return self.send_json({"ok": True})
@@ -2765,6 +2843,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "version": APP_VERSION,
                 "update_available": _update_state.get("available"),
                 "whats_new": whats_new(),
+                "dev_build": is_dev_build(),
                 "weather_alerts": cfg.get("weather_alerts", True) is not False,
                 "language": cfg.get("language", "en") if cfg.get("language") in ("en", "es") else "en",
                 "idle_minutes": int(cfg.get("idle_minutes", 3) or 0),

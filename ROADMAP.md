@@ -1,20 +1,24 @@
-# Roadmap: Dec 20, 2026 to Jan 10, 2027
+# Roadmap: Dec 20, 2026 to Jan 31, 2027
 
 Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
 | Dev build | Date | Item | Status |
 |---|---|---|---|
-| 1.4.1 | Sun Dec 20 | Code cleanup + Health check light | In progress on next (cleanup done, health check light to build) |
+| 1.4.1 | Sun Dec 20 | Code cleanup + Report a problem + Health check light | In progress on next (cleanup and Report a problem done, health check light to build) |
 | 1.4.2 | Sun Dec 27 | Overlap warnings | Planned |
 | 1.4.3 | Sun Jan 3 | Text size and evening dimming | Planned |
 | 1.4.4 | Sun Jan 10 | Morning briefing (optional) | Planned |
+| 1.4.5 | Sun Jan 17 | Widget modules (resizing step 1) | Planned |
+| 1.4.6 | Sun Jan 24 | Resize by dragging sides and corners (resizing step 2) | Planned |
+| 1.4.7 | Sun Jan 31 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
 
 ## The items
 
 The Dev build first published as "1.5" is retired: its changes (What's new popup, patch notes in Settings) ship in 1.4.1.
 
-### 1.4.1: Code cleanup + Health check light
-- **Cleanup (already done, ready, waiting to be pushed):** shared helpers for data files, press and hold, filters and the Inbox count; one place decides what only the tablet may open (the email test endpoint is now tablet-only too); unused styles, translations and code removed; clean default settings; shorter README.
+### 1.4.1: Code cleanup + Report a problem + Health check light
+- **Report a problem (done, Dev builds only):** a bug button on the toolbar makes a QR code that opens a filled-in GitHub issue on a phone; names, links and email addresses are taken out; a copy stays on the tablet. Hidden on Live builds.
+- **Cleanup (done):** shared helpers for data files, press and hold, filters and the Inbox count; one place decides what only the tablet may open (the email test endpoint is now tablet-only too); unused styles, translations and code removed; clean default settings; shorter README.
 - **Health check light:** a small dot in the toolbar that stays hidden while everything works and turns amber when something stops: a calendar that can't refresh, the email inbox (sign-in or connection), weather, flights, the Hue bridge, or the update check. Tap it for a list of what's wrong, since when, and what to try.
 - Done when: unplugging the network or breaking a calendar link turns the light amber within a few minutes, and it clears by itself when fixed.
 
@@ -50,12 +54,12 @@ Three branches: `next` (private staging repo, work in progress), `dev` (public, 
 
 ## Next roadmap: resizable widgets (the defining 2.0 feature)
 
-Decided by JC on Dec 19, 2026, to be built after the four weeks above. Not Planned yet: the Sunday task must not start it until JC approves the next roadmap.
+Decided and approved by JC on Dec 19, 2026. Scheduled as 1.4.5 to 1.4.7 in the table above, after the first four weeks.
 
 **Step 1, widget modules (about one Sunday build).** Give every widget the same self-contained shape: its drawing code, compact view, smallest size, settings, styles and Spanish text in one place, and one way for the layout to ask it to redraw at a new size. Resizing then works the same for every widget, and new widgets become one drop-in piece. Browser code only: the server stays one file, so tablets on Live 1.4 can still install it.
 - Done when: all nine widgets use the shared shape, the dashboard looks and works exactly as before, and every existing test passes.
 
-**Step 2 onward, resizing:**
+**Step 2 (1.4.6), resizing:** dragging sides and corners, with no overlap and no gaps. **Step 3 (1.4.7):** adding and removing widgets, compact views and Reset layout. Together:
 
 - Press and drag any side or corner of any card, the calendar included, to resize it.
 - Cards never overlap and never leave a gap: growing one shrinks its neighbours, and the layout always fills the screen, however it was resized.

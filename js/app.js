@@ -186,6 +186,7 @@ setInterval(function(){var d=ymd(new Date());if(d!==lastDay){lastDay=d;anchor=st
 
 function start(){
   setTimeout(function(){showWhatsNew(cfg.whats_new)},600);
+  initBugReport();
   var ud=document.getElementById("updDot");if(ud){ud.hidden=!cfg.update_available;if(cfg.update_available){ud.title="Version "+cfg.update_available+" is ready"}}
   var lang=cfg.language;
   if(DEMO){try{lang=localStorage.getItem("fd_lang")||lang}catch(e){}}

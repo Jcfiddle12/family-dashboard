@@ -4,6 +4,7 @@ overrides.json
 board.json
 inbox_log.json
 whatsnew.json
+bug_reports.json
 cache/
 backups/
 *.pid

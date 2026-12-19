@@ -188,6 +188,11 @@ Updates   The dashboard checks GitHub once a day
 Backups   Every night after 3 AM your settings, Family calendar, widgets
           and on-screen changes are backed up; three weeks are kept. Back
           up now and Restore are in Settings, Updates and backups.
+Problems  On Dev builds a bug button sits on the toolbar. Say what went
+          wrong and tap Make report; scan the QR code with your phone and a
+          GitHub issue opens already filled in. Names, links and email
+          addresses are taken out first, and a copy is kept on the tablet
+          (bug_reports.json). Live builds don't have the button.
 Restart   The dashboard restarts itself if it ever stops, and the page
           reconnects on its own. Settings also has Restart now.
 
