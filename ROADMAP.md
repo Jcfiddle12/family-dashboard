@@ -36,7 +36,7 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 
 ## How builds move
 
-1. **Dev builds are automatic.** Every Sunday the next Planned item is built, tested and pushed to `dev` as the next 1.5.x number (1.4.1, 1.4.2, ...), with patch notes in CHANGELOG.md.
+1. **Dev builds are automatic.** Every Sunday the next Planned item is built, tested and pushed to `dev` as the next 1.4.x number (1.4.1, 1.4.2, ...), with patch notes in CHANGELOG.md.
 2. **Live builds only move when JC gives the green light.** Live stays on 1.4 until then; nothing is promoted on a schedule. When JC approves a Dev build, it becomes the next Live version.
 3. **To report a problem:** open an issue on GitHub (Issues, New issue) with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes open issues before starting a new item.
 4. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
