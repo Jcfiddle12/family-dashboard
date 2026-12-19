@@ -1,0 +1,52 @@
+# Patch notes
+
+Newest first. Live builds are on the `live` branch, Dev builds on the `dev` branch. Every zip is in the `builds` folder.
+
+## 1.4 (Live)
+- Updates now come from GitHub. The dashboard checks once a day and puts an orange dot on the Settings gear when a new version is out.
+- Update channel in Settings: Live (stable) or Dev (newest features). Dev also takes a Live build if it is newer.
+- Switch to Live: moving from Dev back to Live reinstalls the stable version and keeps your data.
+- Install updates overnight: optional, installs between 3 and 5 AM after a backup.
+- Every download is checked against its checksum before it is installed.
+- Offline fallback: Install update uses the highest version zip in Downloads.
+- Black screen overnight: the screen goes fully black during night mode hours and wakes on a tap. The first tap only wakes it.
+- Examples and demo data now use generic names and places.
+- Android setup guide added to the README.
+
+## 1.3
+- Lights widget redesign: rooms are tiles. Tap to turn a room on or off, hold for brightness, white temperature, colors and scenes.
+- Each tile shows the color of its lights. Rooms with mixed colors show all of them.
+- Bulbs section below the rooms for controlling single bulbs, including color.
+- Lights that are off or unreachable are greyed out but keep their spot.
+
+## 1.2
+- Calendars are saved on the device, so the dashboard keeps showing them when the internet or a calendar service is down.
+- Weather is kept for up to 12 hours when offline.
+- English and Spanish, picked in Settings, Screen.
+- The program is split into smaller files, which makes updates safer.
+
+## 1.1
+- Undo after deleting or changing an event.
+- Press and hold a day to add an event there.
+- Jump to any date, and search all events.
+- The calendar goes back to today after a few minutes untouched.
+- Settings page replaces the setup wizard after the first run.
+- Install updates from a zip in Downloads, right from Settings.
+- Nightly backups, three weeks kept, with one-tap restore.
+- The dashboard restarts itself if it ever stops.
+- Quiet calendars (like holidays) show in a softer style.
+- Trips and multi-day events show as bars across the month.
+- Weather alerts from the National Weather Service.
+
+## 1.0
+- Touchscreen family calendar with month, week and day views, and swipe between them.
+- Any number of iCal calendars, plus a shared Family calendar.
+- Add events by forwarding emails to the dashboard's Gmail. Unknown senders are ignored.
+- People with their own colors, and an Inbox to review emailed events.
+- Calendars menu and your own filters (like Trips or School).
+- Per-event colors and emoji, duplicate merging and hidden entries.
+- Weather with details, and nearby flights with a map.
+- Swappable widgets: clock, weather, flights, up next, countdown, note, meal plan, lights and world clocks.
+- Any card's color can be changed on the spot, with a full color wheel.
+- Follows the tablet's light or dark setting, with night mode overnight.
+- Setup wizard and installers for Android, Raspberry Pi and Windows.

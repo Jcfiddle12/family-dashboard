@@ -2,5 +2,5 @@
   "version": "1.4",
   "url": "https://raw.githubusercontent.com/Jcfiddle12/family-dashboard/live/builds/Family-Dashboard-1.4.zip",
   "sha256": "36bb62662bf8ca7cfacc1b31bfe6353ea976c5c8db03b6fba1a24fb37c66abf9",
-  "notes": "First GitHub version. Updates now come from GitHub, with Live and Dev channels in Settings."
+  "notes": "- Updates now come from GitHub. The dashboard checks once a day and puts an orange dot on the Settings gear when a new version is out.\n- Update channel in Settings: Live (stable) or Dev (newest features). Dev also takes a Live build if it is newer.\n- Switch to Live: moving from Dev back to Live reinstalls the stable version and keeps your data.\n- Install updates overnight: optional, installs between 3 and 5 AM after a backup.\n- Every download is checked against its checksum before it is installed.\n- Offline fallback: Install update uses the highest version zip in Downloads.\n- Black screen overnight: the screen goes fully black during night mode hours and wakes on a tap. The first tap only wakes it.\n- Examples and demo data now use generic names and places.\n- Android setup guide added to the README."
 }
