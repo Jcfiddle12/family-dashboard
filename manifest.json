@@ -1,6 +1,6 @@
 {
-  "version": "1.4",
-  "url": "https://raw.githubusercontent.com/Jcfiddle12/family-dashboard/live/builds/Family-Dashboard-1.4.zip",
-  "sha256": "36bb62662bf8ca7cfacc1b31bfe6353ea976c5c8db03b6fba1a24fb37c66abf9",
-  "notes": "First GitHub version. Updates now come from GitHub, with Live and Dev channels in Settings."
+  "version": "1.5",
+  "url": "https://raw.githubusercontent.com/Jcfiddle12/family-dashboard/dev/builds/Family-Dashboard-1.5.zip",
+  "sha256": "5f7bfc19f7d68b39089ceadd3f13806a376e75e33c89acfa261d4703d80bf59e",
+  "notes": "Start of the Dev channel. Same features as 1.4 for now; new features land here first."
 }
