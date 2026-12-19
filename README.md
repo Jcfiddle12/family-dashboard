@@ -11,7 +11,7 @@ Calendars from iCal links, a shared Family calendar, events by email, weather an
 | `live` | Live | The stable version. Recommended. |
 | `dev` | Dev | Test builds with the newest features. May have bugs. |
 
-Each branch has a `manifest.json` pointing at its newest zip. The dashboard checks its channel once a day (Settings, Updates and backups) and only ever installs the newest version on that channel. Every version stays in the [`builds`](builds) folder, named `Family-Dashboard-<version>.zip`, if you want an older one.
+Each branch has a `manifest.json` pointing at its newest zip. The dashboard checks its channel once a day (Settings, Updates and backups) and only ever installs the newest version on that channel. Every version stays in the [`builds`](builds) folder, named `Family-Dashboard-<version>.zip`, if you want an older one. What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and the same notes show in Settings before you install an update.
 
 Updates replace program files only. Settings, calendars, passwords and Family events stay on the device and are never part of this repository.
 
