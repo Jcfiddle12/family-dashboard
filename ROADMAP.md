@@ -4,7 +4,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
 | Dev build | Date | Item | Status |
 |---|---|---|---|
-| 1.4.1 | Sun Dec 20 | Code cleanup + Health check light | Planned |
+| 1.4.1 | Sun Dec 20 | Code cleanup + Health check light | In progress on next (cleanup done, health check light to build) |
 | 1.4.2 | Sun Dec 27 | Overlap warnings | Planned |
 | 1.4.3 | Sun Jan 3 | Text size and evening dimming | Planned |
 | 1.4.4 | Sun Jan 10 | Morning briefing (optional) | Planned |
@@ -36,10 +36,17 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 
 ## How builds move
 
-1. **Dev builds are automatic.** Every Sunday the next Planned item is built, tested and pushed to `dev` as the next 1.4.x number (1.4.1, 1.4.2, ...), with patch notes in CHANGELOG.md.
-2. **Live builds only move when JC gives the green light.** Live stays on 1.4 until then; nothing is promoted on a schedule. When JC approves a Dev build, it becomes the next Live version.
-3. **To report a problem:** open an issue on GitHub (Issues, New issue) with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes open issues before starting a new item.
-4. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
+Three branches: `next` (private staging repo, work in progress), `dev` (public, weekly test builds) and `live` (public, stable).
+
+1. **Work done in chat goes to `next`.** Each piece gets the next 1.4.x version, its CHANGELOG section and a row here marked "Ready on next" (or "In progress on next" if unfinished). Nothing from chat goes to `dev` or `live` directly.
+2. **Every Sunday the scheduled task compares `next` with `dev`:**
+   - `next` is ahead and Ready: test it and publish it to `dev` as is.
+   - `next` is ahead but In progress: finish that row's item, test, and publish to `dev` and `next`.
+   - Same version on both: build the next Planned item as the next 1.4.x, test, and publish to `dev` and `next`.
+   The "1.5" on `dev` is a retired label and counts as older than 1.4.1.
+3. **Live only moves when JC gives the green light.** Live stays on 1.4 until then; nothing is promoted on a schedule.
+4. **To report a problem:** open an issue on the public repo with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes open issues first.
+5. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
 
 ## Not scheduled (not picked this round)
 Phone page, email confirmations, chore chart, birthdays list, lights follow night mode, photo frame, leave-by times.
