@@ -48,5 +48,16 @@ Three branches: `next` (private staging repo, work in progress), `dev` (public, 
 4. **To report a problem:** open an issue on the public repo with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes open issues first.
 5. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
 
+## Next roadmap: resizable widgets (the defining 2.0 feature)
+
+Decided by JC on Dec 19, 2026, to be built after the four weeks above. Not Planned yet: the Sunday task must not start it until JC approves the next roadmap.
+
+- Press and drag any side or corner of any card, the calendar included, to resize it.
+- Cards never overlap and never leave a gap: growing one shrinks its neighbours, and the layout always fills the screen, however it was resized.
+- Widgets can be added and removed; the others grow or shrink to fill the space.
+- A small card switches to a compact view (weather shows just the temperature and icon).
+- Sizes are saved and survive restarts, with a Reset layout button to go back to the default.
+- Done when: every card resizes from its edges and corners, adding or removing a widget refills the screen, and nothing overlaps or leaves a gap at any size.
+
 ## Not scheduled (not picked this round)
 Phone page, email confirmations, chore chart, birthdays list, lights follow night mode, photo frame, leave-by times.
