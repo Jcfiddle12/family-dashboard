@@ -3,6 +3,7 @@ family_calendar.json
 overrides.json
 board.json
 inbox_log.json
+whatsnew.json
 cache/
 backups/
 *.pid

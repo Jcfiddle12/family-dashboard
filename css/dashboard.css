@@ -382,6 +382,16 @@ body.night .dv-meta .who{filter:brightness(1.25)}
 .alertbar[hidden]{display:none}
 .cal.has-alert .inbox-btn{top:82px}
 .al-body{white-space:pre-wrap;font-size:15px;line-height:1.45;max-height:46vh;overflow-y:auto;margin-top:10px}
+.wn-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:30}
+.wn-back[hidden]{display:none}
+.wn{background:var(--panel);color:var(--ink);border-radius:22px;padding:28px 30px 22px;width:min(620px,90vw);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.wn h2{margin:0 0 4px;font-size:26px}
+.wn-sub{color:var(--muted);font-size:16px;margin-bottom:14px}
+.wn-list{margin:0;padding-left:22px;overflow-y:auto;font-size:17px;line-height:1.45}
+.wn-list li{margin:0 0 8px}
+.wn-list p{margin:0 0 8px}
+.wn-foot{display:flex;justify-content:flex-end;margin-top:18px}
+.wn-foot .btn{min-width:140px}
 .upd-dot{position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:#ff9f0a;box-shadow:0 0 0 2px var(--card,#1c1c1e)}
 #blackout{position:fixed;inset:0;background:#000;z-index:9999;cursor:none}
 #blackout[hidden]{display:none}

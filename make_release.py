@@ -6,6 +6,14 @@ repo, branch = sys.argv[1], sys.argv[2]
 out = os.path.join(repo, 'builds')
 ver = re.search(r'APP_VERSION = "([^"]+)"', open(os.path.join(repo, 'server.py')).read()).group(1)
 SKIP = {'manifest.json', 'README.md', 'CHANGELOG.md', '.gitignore', 'make_release.py'}
+# patch notes come from this version's section of CHANGELOG.md
+notes = ''
+cl = os.path.join(repo, 'CHANGELOG.md')
+if os.path.exists(cl):
+    m = re.search(r'^## ' + re.escape(ver) + r'\b[^\n]*\n(.*?)(?=^## |\Z)', open(cl).read(), re.S | re.M)
+    notes = m.group(1).strip() if m else ''
+if not notes:
+    sys.exit('Add a "## %s" section to CHANGELOG.md first.' % ver)
 name = 'Family-Dashboard-%s.zip' % ver
 os.makedirs(out, exist_ok=True)
 zp = os.path.join(out, name)
@@ -17,14 +25,7 @@ with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
             if rel in SKIP or f.endswith(('.pyc', '.pid', '.log')):
                 continue
             z.write(os.path.join(root, f), 'Family Dashboard/' + rel)
-# patch notes come from this version's section of CHANGELOG.md
-notes = ''
-cl = os.path.join(repo, 'CHANGELOG.md')
-if os.path.exists(cl):
-    m = re.search(r'^## ' + re.escape(ver) + r'\b[^\n]*\n(.*?)(?=^## |\Z)', open(cl).read(), re.S | re.M)
-    notes = m.group(1).strip() if m else ''
-if not notes:
-    sys.exit('Add a "## %s" section to CHANGELOG.md first.' % ver)
+    z.writestr('Family Dashboard/WHATSNEW.txt', notes + '\n')
 sha = hashlib.sha256(open(zp, 'rb').read()).hexdigest()
 man = {"version": ver,
        "url": "https://raw.githubusercontent.com/Jcfiddle12/family-dashboard/%s/builds/%s" % (branch, name),

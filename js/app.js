@@ -185,6 +185,7 @@ var lastDay=ymd(new Date());
 setInterval(function(){var d=ymd(new Date());if(d!==lastDay){lastDay=d;anchor=startOfDay(new Date());loadEvents();loadWeather()}else render()},60000);
 
 function start(){
+  setTimeout(function(){showWhatsNew(cfg.whats_new)},600);
   var ud=document.getElementById("updDot");if(ud){ud.hidden=!cfg.update_available;if(cfg.update_available){ud.title="Version "+cfg.update_available+" is ready"}}
   var lang=cfg.language;
   if(DEMO){try{lang=localStorage.getItem("fd_lang")||lang}catch(e){}}
@@ -207,3 +208,20 @@ function start(){
 window.__fd={cfg:function(){return cfg},touch:function(t){lastTouch=t}}; // used by tests
 if(DEMO)start();
 else api.config().then(function(c){if(c.setup_complete===false){location.replace("/setup");return}cfg=Object.assign(cfg,c);start()}).catch(function(){DEMO=true;start()});
+
+
+/* ---------- what's new, shown once after an update installs ---------- */
+function showWhatsNew(w){
+  if(!w||!w.version)return;
+  var lines=String(w.notes||"").split(/\n/).map(function(l){return l.trim()}).filter(Boolean);
+  $("wnTitle").textContent="Updated to version "+w.version;
+  $("wnSub").textContent=lines.length?"Here's what's new.":"The dashboard is up to date.";
+  $("wnList").innerHTML=lines.map(function(l){
+    return /^[-*\u2022]\s*/.test(l)?"<li>"+esc(l.replace(/^[-*\u2022]\s*/,""))+"</li>":"<p>"+esc(l)+"</p>";
+  }).join("");
+  $("whatsNew").hidden=false;
+  $("wnOk").onclick=function(){
+    $("whatsNew").hidden=true;
+    if(!DEMO)fetch("/api/whatsnew/seen",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){});
+  };
+}

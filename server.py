@@ -1989,14 +1989,17 @@ def daily_update_check(cfg, now):
         _update_state["checked"] = time.time()
         try:
             info = check_update(cfg)
-            _update_state["available"] = info.get("available")
-            if info.get("available"):
-                _log("Version %s is available" % info["available"])
+            # going back to Live is only offered in Settings, never installed or flagged on its own
+            _update_state["available"] = None if info.get("downgrade") else info.get("available")
+            if _update_state["available"]:
+                _log("Version %s is available" % _update_state["available"])
         except Exception as e:
             _log("Update check failed: %s" % e)
     if _update_state["available"] and cfg.get("auto_update") and 3 <= now.hour < 5 and not _update_state["installing"]:
         _update_state["installing"] = True
         try:
+            if check_update(cfg).get("downgrade"):
+                raise ValueError("not an update")
             backup_now("before-update")
             apply_update(cfg)
         except Exception as e:
@@ -2135,9 +2138,33 @@ def check_update(cfg):
     return _find_update(cfg)[0]
 
 
+WHATSNEW_FILE = os.path.join(HERE, "whatsnew.json")
+
+
+def whats_new():
+    """The notes for the version that was just installed, until someone taps Got it."""
+    try:
+        with open(WHATSNEW_FILE, "r", encoding="utf-8") as f:
+            w = json.load(f)
+        if str(w.get("version")) == APP_VERSION:
+            return {"version": APP_VERSION, "notes": str(w.get("notes") or "")}
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def whats_new_seen():
+    try:
+        os.remove(WHATSNEW_FILE)
+    except OSError:
+        pass
+
+
 def apply_update(cfg, force_file=None):
     import zipfile, io, hashlib
     info, man = _find_update(cfg)
+    if force_file:
+        man = None
     data = None
     if info.get("source") == "online" and man:
         data = http_get(man["url"], timeout=120, fresh=True)
@@ -2181,7 +2208,19 @@ def apply_update(cfg, force_file=None):
             with open(tmp, "wb") as out:
                 out.write(content)
             os.replace(tmp, dest)
-    _log("Updated to version %s" % _zip_version(data))
+    new_ver = _zip_version(data)
+    notes = str((man or {}).get("notes") or "").strip()
+    if not notes:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:  # an update from Downloads carries its own notes
+            for n in z.namelist():
+                if n.rsplit("/", 1)[-1] == "WHATSNEW.txt":
+                    notes = z.read(n).decode("utf-8", "replace").strip()
+    try:
+        with open(WHATSNEW_FILE, "w", encoding="utf-8") as f:
+            json.dump({"version": new_ver, "notes": notes[:3000]}, f)
+    except OSError:
+        pass
+    _log("Updated to version %s" % new_ver)
     schedule_restart()
     return {"ok": True, "version": _zip_version(data)}
 
@@ -2630,6 +2669,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": f"Could not save: {e}"}, 400)
         if path == "/api/board":
             return self.send_json({"board": save_board(body)})
+        if path == "/api/whatsnew/seen":
+            whats_new_seen()
+            return self.send_json({"ok": True})
         if path in ("/api/update", "/api/backups", "/api/backups/restore", "/api/restart"):
             if not self.is_local(cfg):
                 return self.send_json({"error": "Only on the dashboard device."}, 403)
@@ -2739,6 +2781,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "people": [{"name": p["name"], "color": p["color"]} for p in get_people(cfg)],
                 "version": APP_VERSION,
                 "update_available": _update_state.get("available"),
+                "whats_new": whats_new(),
                 "weather_alerts": cfg.get("weather_alerts", True) is not False,
                 "language": cfg.get("language", "en") if cfg.get("language") in ("en", "es") else "en",
                 "idle_minutes": int(cfg.get("idle_minutes", 3) or 0),
@@ -2789,7 +2832,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "Only on the dashboard device."}, 403)
             if parsed.path == "/api/update":
                 info = check_update(cfg)
-                _update_state.update(checked=time.time(), available=info.get("available"))
+                _update_state.update(checked=time.time(), available=None if info.get("downgrade") else info.get("available"))
                 return self.send_json(info)
             return self.send_json({"backups": list_backups(), "version": APP_VERSION})
         if parsed.path == "/api/hue":

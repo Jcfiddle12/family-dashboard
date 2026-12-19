@@ -5,6 +5,7 @@ Newest first. Live builds are on the `live` branch, Dev builds on the `dev` bran
 ## 1.5 (Dev)
 - Start of the Dev channel.
 - Patch notes: when an update is waiting, Settings, Updates and backups shows what's new in it before you install.
+- After an update installs, the dashboard shows a What's new popup with the patch notes. Tap Got it! to close it; it only shows once.
 - New features land here first, then move to Live once they have been tested.
 
 ## 1.4 (Live)

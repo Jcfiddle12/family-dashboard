@@ -1,6 +1,6 @@
 {
   "version": "1.5",
   "url": "https://raw.githubusercontent.com/Jcfiddle12/family-dashboard/dev/builds/Family-Dashboard-1.5.zip",
-  "sha256": "d8891df2fb35e2fc019fcff3ae5650afc144742739ad2dfba43104866fdccf35",
-  "notes": "- Start of the Dev channel.\n- Patch notes: when an update is waiting, Settings, Updates and backups shows what's new in it before you install.\n- New features land here first, then move to Live once they have been tested."
+  "sha256": "7f302dce91909b0f1e6a37fff6c6681d57680e3c6b9c05b84e5c3244ff9e03c5",
+  "notes": "- Start of the Dev channel.\n- Patch notes: when an update is waiting, Settings, Updates and backups shows what's new in it before you install.\n- After an update installs, the dashboard shows a What's new popup with the patch notes. Tap Got it! to close it; it only shows once.\n- New features land here first, then move to Live once they have been tested."
 }
