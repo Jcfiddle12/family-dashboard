@@ -1,4 +1,4 @@
-# Roadmap: Dec 20, 2026 to Mar 14, 2027
+# Roadmap: Dec 20, 2026 to May 2, 2027 (v4.0)
 
 Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
@@ -17,6 +17,22 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | 3.3 | Sun Feb 28 | Chore chart widget | Planned |
 | 3.4 | Sun Mar 7 | Second screen with its own layout | Planned |
 | 3.5 | Sun Mar 14 | Two-way editing of Google and iCloud events | Planned |
+| 3.5.1 | Sun Mar 21 | Fixes only (no new features) | Planned |
+| 3.5.2 | Sun Mar 28 | Fixes only (no new features) | Planned |
+| 3.6 | Sun Apr 4 | Tests in the repo + split the server into modules | Planned |
+| 3.7 | Sun Apr 11 | Settings PIN + set up from your phone | Planned |
+| 3.8 | Sun Apr 18 | Leave-by times + person view | Planned |
+| 3.9 | Sun Apr 25 | Light scenes tied to events (opt-in) + accessibility | Planned |
+| 4.0 | Sun May 2 | v4.0: Say it or type it, plus polish | Planned |
+
+**Live milestones** (approved by JC on Dec 20, 2026): the Sunday run promotes one build to Live on these dates, only if no open GitHub issue is about that build or the Live build:
+
+| Sunday | Promote to Live |
+|---|---|
+| Jan 24, 2027 | 2.0.1 |
+| Feb 14, 2027 | 3.0 |
+| Mar 28, 2027 | 3.5.1 (the latest fix build after the fix week) |
+| May 9, 2027 | 4.0 |
 
 Condensed by JC on Dec 20, 2026 from six weekly builds to four; nothing was dropped. The features that had no date were spread across the builds the same day (approved by JC). Version 2.0 starts with the first big feature, widget modules (Jan 10); Dev builds after it are 2.0.x until v3.0 on Feb 7. Each row's version is the one to use. Each Planned row is one Sunday build and includes everything listed in its section below.
 
@@ -126,6 +142,40 @@ Spread by JC on Dec 20, 2026. Each keeps every existing setting, like every othe
 - Events on connected Google and iCloud calendars can be changed or deleted from the tablet, not only the Family calendar. Needs a sign-in per service (Google sign-in; an Apple app-specific password for iCloud), stored on the tablet like the email password.
 - Done when: an event edited on the tablet changes on a phone's calendar within a few minutes, for both Google and iCloud.
 
+## v4.0 (Sun May 2, 2027): it thinks ahead
+
+Decided by JC on Dec 20, 2026. Only these features: leave-by times, light scenes tied to events, say it or type it, person view, set up from your phone, a Settings PIN, accessibility, the server split into modules, and the tests in the repo. Every build keeps every existing setting.
+
+### 3.5.1 and 3.5.2: Fixes only
+- No new features. Fix every open GitHub issue and anything found while testing the 3.x builds at home.
+- Done when: no open issue about a 3.x build is left, or each remaining one has a note on why it waits.
+
+### 3.6: Tests in the repo + split the server into modules
+- **Tests in the repo:** the checks run before each build (server tests, browser tests, Spanish, update path, settings carried over) live in a tests folder, run with one command, and every Sunday build runs them. Old tests that used real names or out-of-date sample data are fixed.
+- **Server split into modules:** server.py becomes one small starting file plus one file per area (calendars, email, weather and flights, lights with one file per light system, updates and backups, the web handler). Nothing changes on screen. The updater file list (from 1.4.2) installs the new files.
+- Done when: the tests pass before and after the split with identical results, and a tablet on the previous build updates to the split one with every setting intact.
+
+### 3.7: Settings PIN + set up from your phone
+- **Settings PIN:** optional; when set, Settings (and anything that changes setup) asks for it on the tablet. Forgetting it is recoverable from the tablet itself (instructions in the README).
+- **Set up from your phone:** Settings shows a QR code; scanning it on a phone on the home Wi-Fi opens the setup pages there (calendars, email, lights), protected by a one-time code shown on the tablet. Private details stay on the home network.
+- Done when: with a PIN set, Settings can't open without it; and a phone that scans the QR code can add a calendar that then shows on the tablet.
+
+### 3.8: Leave-by times + person view
+- **Leave-by times:** events with an address show "Leave by 5:40", using drive time with traffic from home, plus a reminder on the tablet when it's time (and on the phone page). Needs a free maps key in Settings; without one, nothing changes.
+- **Person view:** tap a person's name or color to see just their day: their events, chores and leave-by times, with a big Back button.
+- Done when: an event with an address shows a leave-by time that moves with traffic, and tapping a person shows only their things.
+
+### 3.9: Light scenes tied to events (opt-in) + accessibility
+- **Light scenes tied to events:** nothing happens unless the family sets it up. In Settings, Lights, pick a word or filter (for example "Movie night") and a scene, room or light setting; matching events run it at their start (and optionally put the lights back at their end). Timed routines (like "Bedtime at 9:30") work the same way. Home Assistant scenes and scripts can be picked too.
+  - Done when: with a rule set, a matching event runs its scene at the start; with no rules, lights are never touched.
+- **Accessibility:** a high-contrast option, larger touch targets option, and proper labels for screen readers on every button and card. Works with the text size slider.
+  - Done when: with high contrast on, every card and button is readable, and a screen reader names every control.
+
+### 4.0: Say it or type it, plus polish
+- **Say it or type it:** a microphone and text box on the Add sheet: "Soccer every Tuesday at 6 for Sam" becomes a repeating event for Sam. Uses the tablet's speech-to-text where available, and the optional Claude setting (already used for messy emails) for the hard ones; simple ones work without it. Always shows the event for a tap to confirm before adding.
+- Polish across 3.6 to 3.9, and fixes for open issues.
+- Done when: typed and spoken phrases for one-off and repeating events, with a person and a time, turn into the right events after confirmation.
+
 ## How builds move
 
 Three branches: `next` (private staging repo, work in progress), `dev` (public, weekly test builds) and `live` (public, stable).
@@ -137,7 +187,7 @@ Three branches: `next` (private staging repo, work in progress), `dev` (public, 
    - `next` is ahead but In progress: finish that row's item, test, and publish to `dev` and `next`.
    - Same version on both: build the next Planned item as the next 1.4.x, test, and publish to `dev` and `next`.
    The "1.5" on `dev` is a retired label and counts as older than 1.4.1.
-3. **Live only moves when JC gives the green light.** Live stays on 1.4 until then; nothing is promoted on a schedule.
+3. **Live moves only with JC's approval.** JC approved the Live milestones listed under the table above; the Sunday run promotes those on their dates if no open issue is about the build. Any other promotion needs JC's green light in a conversation.
 4. **To report a problem:** open an issue on the public repo with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes open issues first.
 5. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
 
