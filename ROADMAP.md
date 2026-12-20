@@ -1,4 +1,4 @@
-# Roadmap: Dec 20, 2026 to Feb 7, 2027 (v3.0)
+# Roadmap: Dec 20, 2026 to Mar 14, 2027
 
 Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
@@ -6,14 +6,19 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
 | 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | In progress on next (popup fix done; overlap warnings and the 7 small updates to build) |
-| 1.4.3 | Sun Jan 3 | Text size, evening dimming + morning briefing (optional) | Planned |
+| 1.4.3 | Sun Jan 3 | Text size, evening dimming, morning briefing (optional) + birthdays and anniversaries | Planned |
 | 2.0 | Sun Jan 10 | v2.0: Widget modules + resize by dragging sides and corners (resizing steps 1 and 2) | Planned |
 | 2.0.1 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
-| 2.0.2 | Sun Jan 24 | Lights groundwork: one light system layer, "Which lights do you have?" in Settings, LIFX | Planned |
-| 2.0.3 | Sun Jan 31 | Build your own widgets | Planned |
+| 2.0.2 | Sun Jan 24 | Lights groundwork: one light system layer, "Which lights do you have?" in Settings, LIFX + lights follow night mode | Planned |
+| 2.0.3 | Sun Jan 31 | Build your own widgets + photo frame when idle | Planned |
 | 3.0 | Sun Feb 7 | v3.0: one Lights widget for every light system (Hue, LIFX, TP-Link Kasa/Tapo, Home Assistant), build your own widgets finished, polish | Planned |
+| 3.1 | Sun Feb 14 | Phone page | Planned |
+| 3.2 | Sun Feb 21 | Email confirmations + reply to correct an event | Planned |
+| 3.3 | Sun Feb 28 | Chore chart widget | Planned |
+| 3.4 | Sun Mar 7 | Second screen with its own layout | Planned |
+| 3.5 | Sun Mar 14 | Two-way editing of Google and iCloud events | Planned |
 
-Condensed by JC on Dec 20, 2026 from six weekly builds to four; nothing was dropped. Version 2.0 starts with the first big feature, widget modules (Jan 10); Dev builds after it are 2.0.x until v3.0 on Feb 7. Each row's version is the one to use. Each Planned row is one Sunday build and includes everything listed in its section below.
+Condensed by JC on Dec 20, 2026 from six weekly builds to four; nothing was dropped. The features that had no date were spread across the builds the same day (approved by JC). Version 2.0 starts with the first big feature, widget modules (Jan 10); Dev builds after it are 2.0.x until v3.0 on Feb 7. Each row's version is the one to use. Each Planned row is one Sunday build and includes everything listed in its section below.
 
 ## The items
 
@@ -56,6 +61,12 @@ Small updates approved by JC on Dec 20, 2026 (all still to build):
 - **Evening dimming:** instead of switching straight to night mode, the screen eases down over the hour before night mode starts. Settings, Screen has an on/off switch.
 - Done when: the slider changes text size live on the tablet, and the screen dims smoothly from 9:30 PM to 10:30 PM with the default night hours.
 
+**Birthdays and anniversaries, part of 1.4.3:**
+- A list in Settings (name, date, birthday or anniversary, year optional). Each shows on its day in the calendar with a cake or ring emoji, and the countdown widget can count down to the next one. Ages and years together show when a year was given ("Sam turns 30", "5 years").
+- The morning briefing mentions today's birthdays and anniversaries.
+- Saved with the other settings, so backups, export and updates keep it.
+- Done when: an added birthday shows on its date every year, the countdown can target the next one, and the briefing names it that morning.
+
 **Morning briefing (optional), part of 1.4.3:**
 - Off by default; a switch in Settings, Screen.
 - When on: the first wake after night mode ends shows a full-screen card with a greeting, today's weather (high, low, rain chance), today's events, tonight's dinner and any weather alert. Tap Got it! or wait 2 minutes to close it. Shows once a day.
@@ -72,11 +83,15 @@ Decided and approved by JC on Dec 20, 2026. The light systems picked: Philips Hu
 - Settings, Lights asks "Which lights do you have?" with Philips Hue, LIFX, TP-Link Kasa / Tapo and Home Assistant. Hue is already ticked and connected for anyone who had it.
 - LIFX over home Wi-Fi (no account), shown in the Lights card next to Hue.
 - Done when: an existing Hue setup updates with nothing to redo (same rooms, same tiles, same layout), and a LIFX bulb on the network can be found, switched and colored.
+- **Lights follow night mode:** Settings, Lights picks rooms or lights to dim (or turn off) when night mode starts and when the screen goes black, and optionally to turn back on at the morning end of night mode. Off unless set up.
+  - Done when: with a room chosen, it dims at night mode start and turns off at the black screen, and nothing changes for rooms not chosen.
 
 ### 2.0.3: Build your own widgets
 - A "New widget" choice in the widget picker: pick a type, give it a name, an emoji and a color, and it appears in the picker next to the built-in widgets, resizable like them.
 - Types proposed (to confirm with JC before building): text card, countdown, clock for any city, events from one filter, a picture from a link (refreshed every few minutes), a number from a link, and a button that runs a light scene.
 - Done when: a family can make, edit and delete their own widget on the tablet, and it survives a restart and an update.
+- **Photo frame when idle:** after a set time untouched (Settings, Screen; off unless turned on), the dashboard shows photos full screen, changing every so often, with the time in a corner. Photos come from a folder on the tablet or from picture links, reusing the picture-from-link work. A tap goes straight back to the dashboard. Never during night mode.
+  - Done when: with photos added, the frame starts after the idle time, a tap returns to the dashboard, and night mode wins over it.
 
 ### 3.0: Lights for every system, and polish
 - The Hue widget becomes the Lights widget: rooms and lights from every system ticked in Settings, together in one card, with the same tiles, colors and controls as today.
@@ -84,6 +99,32 @@ Decided and approved by JC on Dec 20, 2026. The light systems picked: Philips Hu
 - Build your own widgets finished from what 2.0.3 shows, plus fixes and polish across the board.
 - Done when: an existing Hue user updates to 3.0 with nothing to redo; each system can be added in Settings, Lights; and the Lights card controls lights from two systems side by side.
 - To check while building: newer Tapo devices need a TP-Link sign-in and encryption the server can't do with Python alone. If so, Tapo comes through Home Assistant, or JC decides on an extra package.
+
+## After 3.0: one feature per Sunday
+
+Spread by JC on Dec 20, 2026. Each keeps every existing setting, like every other build.
+
+### 3.1: Phone page
+- Phones on the home Wi-Fi open the dashboard's address and see a phone-sized page behind a family PIN (set in Settings): the agenda, add or edit Family events, the family note and the meal plan. Settings and anything private stay tablet-only.
+- The tablet and the Hue Bridge get fixed addresses in the router (a guide in the README; nothing to build).
+- Done when: two phones add an event that shows on the tablet within a minute, a wrong PIN gets nothing, and Settings can't be reached from a phone.
+
+### 3.2: Email confirmations + reply to correct an event
+- After a forwarded email adds an event, the sender gets a short reply: what was added, when, and for whom.
+- Replying to that confirmation fixes the event in plain words ("make it the 20th", "at 7 pm", "for Sam", "delete it").
+- Done when: a forwarded invite gets a confirmation within five minutes, and a reply changing the date moves the event.
+
+### 3.3: Chore chart widget
+- People's weekly chores in a widget; tap to tick one off; it resets each week (or each day for daily chores). Set up chores and who does them on the tablet. Optional: a weekly tally.
+- Done when: chores can be added and assigned, ticked off on the tablet, and reset on schedule.
+
+### 3.4: Second screen with its own layout
+- A second display (another tablet, or the Pi) can show a different layout: its own widgets, sizes and colors, picked from the first screen's Settings or on the screen itself. Calendars, settings and data stay shared.
+- Done when: two screens show different layouts from one dashboard, and changing one doesn't move the other.
+
+### 3.5: Two-way editing of Google and iCloud events
+- Events on connected Google and iCloud calendars can be changed or deleted from the tablet, not only the Family calendar. Needs a sign-in per service (Google sign-in; an Apple app-specific password for iCloud), stored on the tablet like the email password.
+- Done when: an event edited on the tablet changes on a phone's calendar within a few minutes, for both Google and iCloud.
 
 ## How builds move
 
@@ -116,5 +157,7 @@ Decided and approved by JC on Dec 19, 2026. Scheduled as 2.0 (steps 1 and 2) and
 - Sizes are saved and survive restarts, with a Reset layout button to go back to the default.
 - Done when: every card resizes from its edges and corners, adding or removing a widget refills the screen, and nothing overlaps or leaves a gap at any size.
 
-## Not scheduled (not picked this round)
-Phone page, email confirmations, chore chart, birthdays list, lights follow night mode, photo frame, leave-by times.
+## Not scheduled yet
+- Leave-by times for events with an address (needs a free maps key).
+- Card / transactions widget for a shared card (waiting on which bank, to pick SimpleFIN or card alert emails).
+- Event-triggered light scenes.
