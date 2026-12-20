@@ -1935,11 +1935,12 @@ def hue_set_light(lid, body):
     return _hue_put("/api/%s/lights/%s/state" % (h["username"], lid), a)
 
 
-def hue_all_off():
+def hue_all(on):
+    """Every light on the bridge at once. Turning them back on brings each to its last brightness and color."""
     h = _hue_cfg()
     if not h.get("username"):
         raise HueError("No Hue Bridge yet.")
-    _hue_call("PUT", "/api/%s/groups/0/action" % h["username"], {"on": False})
+    _hue_call("PUT", "/api/%s/groups/0/action" % h["username"], {"on": bool(on)})
     return {"ok": True}
 
 
@@ -2819,8 +2820,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(hue_forget())
                 if path == "/api/hue/rooms":
                     return self.send_json(hue_set_rooms(body.get("rooms")))
-                if path == "/api/hue/all-off":
-                    return self.send_json(hue_all_off())
+                if path in ("/api/hue/all-off", "/api/hue/all-on"):
+                    return self.send_json(hue_all(path.endswith("on")))
                 m = re.fullmatch(r"/api/hue/group/(\d+)", path)
                 if m:
                     return self.send_json(hue_set_group(m.group(1), body))

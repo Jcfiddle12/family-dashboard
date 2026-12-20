@@ -18,7 +18,7 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 
 ### 1.4.1: Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light
 - **Full screen widgets (done):** tap the background of a side card to fill the screen with it; X, a tap outside or 2 idle minutes go back. Weather keeps its forecast tap; the calendar doesn't expand.
-- **Hue sensors (done):** a Sensors section in the Lights widget; motion sensors can be turned on or off, switches show info only; lights not in a room are shown.
+- **Hue sensors (done):** a Sensors section in the Lights widget; motion sensors can be turned on or off, switches show info only; lights not in a room are shown; All off becomes All on when every light is off.
 - **Report a problem (done, Dev builds only):** a bug button on the toolbar makes a QR code that opens a filled-in GitHub issue on a phone; names, links and email addresses are taken out; a copy stays on the tablet. Hidden on Live builds.
 - **Cleanup (done):** shared helpers for data files, press and hold, filters and the Inbox count; one place decides what only the tablet may open (the email test endpoint is now tablet-only too); unused styles, translations and code removed; clean default settings; shorter README.
 - **Health check light:** a small dot in the toolbar that stays hidden while everything works and turns amber when something stops: a calendar that can't refresh, the email inbox (sign-in or connection), weather, flights, the Hue bridge, or the update check. Tap it for a list of what's wrong, since when, and what to try.

@@ -217,6 +217,9 @@ function hueTile(kind,o){
 function renderHue(){
   var el=$("hueList");if(!el)return;
   $("hueAllOff").hidden=!hue.paired||!hueRooms().length;
+  // with every light off, the button turns them all back on instead
+  var anyOn=(hue.bulbs||[]).some(function(b){return b.on&&b.reachable!==false});
+  $("hueAllOff").textContent=anyOn?"All off":"All on";$("hueAllOff").setAttribute("data-on",anyOn?"0":"1");
   if(!hue.paired){el.innerHTML='<div class="empty-w">Connect your Philips Hue Bridge to control your lights here.</div><div class="wrow"><button type="button" class="wbtn" data-hueset="1">Connect Hue</button></div>';return}
   if(hueErr&&!(hue.rooms||[]).length){el.innerHTML='<div class="empty-w">'+esc(hueErr)+'</div>';return}
   var rs=hueRooms();
@@ -271,7 +274,13 @@ onHold($("hueList"),".htile",500,function(tile){
     if(o)hueApply(kind,id,{on:!o.on});
   });
 })();
-$("hueAllOff").onclick=function(){hueTouch=Date.now();(hue.rooms||[]).forEach(function(r){r.on=false});(hue.bulbs||[]).forEach(function(b){b.on=false});renderHue();api.hueAllOff()};
+$("hueAllOff").onclick=function(){
+  var on=this.getAttribute("data-on")==="1";hueTouch=Date.now();
+  (hue.bulbs||[]).forEach(function(b){if(b.reachable!==false)b.on=on});
+  (hue.rooms||[]).forEach(function(r){refreshRoom(r)});
+  renderHue();
+  api.hueAll(on).then(function(r){if(r&&r.error)toast(r.error)}).catch(function(){toast("Lights unavailable")});
+};
 /* sensors: tap a motion sensor to turn it on or off, hold any sensor for its details */
 function setSensor(id,on){
   var x=hueSensor(id);if(!x)return;

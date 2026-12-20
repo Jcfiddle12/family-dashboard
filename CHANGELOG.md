@@ -9,7 +9,7 @@ Newest first. Live builds (1.4, 1.5, ...) are on the `live` branch. Dev builds (
 - Code cleanup: shared helpers, one place for what only the tablet may open (the email test endpoint is now tablet-only), unused code and styles removed, clean default settings, shorter README.
 - Report a problem (Dev builds only): a bug button on the toolbar. Say what went wrong and the dashboard makes a QR code; scan it with your phone and a GitHub issue opens already filled in with the version and technical details. Names, links and email addresses are taken out first, and a copy stays on the tablet. Live builds don't show it.
 - Full screen widgets: tap the background of any side card (not a button or row) and it fills the screen; the clock and countdown go big and centered. Tap the X, tap outside it, or leave it for 2 minutes to go back. The weather card still opens the full forecast.
-- Lights: a Sensors section under Bulbs shows Hue motion sensors (motion, temperature, battery) and switches (last used, battery). Tap a motion sensor to turn it on or off, like in the Hue app; hold any sensor for details. Lights that aren't in a room now show too.
+- Lights: a Sensors section under Bulbs shows Hue motion sensors (motion, temperature, battery) and switches (last used, battery). Tap a motion sensor to turn it on or off, like in the Hue app; hold any sensor for details. Lights that aren't in a room now show too. When every light is off, the All off button becomes All on, which brings every light back at its last brightness and color.
 - Sample data no longer points at any real area.
 - (Health check light: added by the Sunday build.)
 

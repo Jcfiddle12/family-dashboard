@@ -116,7 +116,7 @@ var api={
     return Promise.resolve({ok:true});
   },
   hueSensor:function(id,b){if(!DEMO)return post("/api/hue/sensor/"+id,b);return Promise.resolve({ok:true})},
-  hueAllOff:function(){if(!DEMO)return post("/api/hue/all-off",{});return Promise.resolve({ok:true})},
+  hueAll:function(on){if(!DEMO)return post(on?"/api/hue/all-on":"/api/hue/all-off",{});return Promise.resolve({ok:true})},
   huePair:function(ip){if(!DEMO)return post("/api/hue/pair",{ip:ip});demoHue.paired=true;return Promise.resolve({ok:true})},
   hueRooms:function(ids){if(!DEMO)return post("/api/hue/rooms",{rooms:ids});demoHue.chosen=ids;return api.hue()},
   hueForget:function(){if(!DEMO)return post("/api/hue/forget",{});demoHue.paired=false;return Promise.resolve({ok:true})},

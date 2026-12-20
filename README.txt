@@ -160,6 +160,8 @@ Sensors: motion sensors show recent motion, temperature and battery; tap
 one to turn it on or off (while off, its motion automations don't run).
 Switches show when they were last used and their battery; change what
 their buttons do in the Hue app. Hold any sensor for details.
+When every light is off, All off becomes All on (each light comes back
+at its last brightness and color).
 Tip: give the bridge and the tablet fixed addresses in your router.
 
 

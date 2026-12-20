@@ -99,7 +99,7 @@ var I18N = (function () {
     "Dinner at 6. Don't forget the dog's pills.": "Cena a las 6. No olviden las pastillas del perro.",
     "Dinners this week": "Cenas de la semana", "Tap to plan": "Toca para planear", "What's for dinner": "Qué hay de cenar", "Recent": "Recientes", "Tacos": "Tacos",
     "Tap a night on the card to plan dinner. Tonight's dinner also shows on the calendar's day view.": "Toca una noche en la tarjeta para planear la cena. La cena de hoy también aparece en la vista de día.",
-    "All off": "Apagar todo", "Rooms": "Cuartos", "Bulbs": "Focos", "White": "Blanco", "Warm": "Cálida", "Cool": "Fría", "Unreachable": "Sin conexión",
+    "All off": "Apagar todo", "All on": "Encender todo", "Rooms": "Cuartos", "Bulbs": "Focos", "White": "Blanco", "Warm": "Cálida", "Cool": "Fría", "Unreachable": "Sin conexión",
     "Tap to turn on or off. Hold for brightness and color.": "Toca para encender o apagar. Mantén presionado para brillo y color.",
     "Changes every light in the room.": "Cambia todas las luces del cuarto.", "This bulb only dims.": "Este foco solo se atenúa.",
     "That light is unreachable. Check that it's switched on at the wall.": "Esa luz no responde. Revisa que esté encendida en el interruptor.", "Off": "Apagado", "On": "Encendido", "Rooms to show": "Cuartos a mostrar", "zone": "zona", "Save rooms": "Guardar cuartos",
