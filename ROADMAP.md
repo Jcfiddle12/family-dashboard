@@ -1,4 +1,4 @@
-# Roadmap: Dec 20, 2026 to Jan 31, 2027
+# Roadmap: Dec 20, 2026 to Jan 17, 2027
 
 Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
@@ -6,11 +6,11 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
 | 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | In progress on next (popup fix done; overlap warnings and the 7 small updates to build) |
-| 1.4.3 | Sun Jan 3 | Text size and evening dimming | Planned |
-| 1.4.4 | Sun Jan 10 | Morning briefing (optional) | Planned |
-| 1.4.5 | Sun Jan 17 | Widget modules (resizing step 1) | Planned |
-| 1.4.6 | Sun Jan 24 | Resize by dragging sides and corners (resizing step 2) | Planned |
-| 1.4.7 | Sun Jan 31 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
+| 1.4.3 | Sun Jan 3 | Text size, evening dimming + morning briefing (optional) | Planned |
+| 1.4.4 | Sun Jan 10 | Widget modules + resize by dragging sides and corners (resizing steps 1 and 2) | Planned |
+| 1.4.5 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
+
+Condensed by JC on Dec 20, 2026 from six weekly builds to four; nothing was dropped. Each Planned row is one Sunday build and includes everything listed in its section below.
 
 ## The items
 
@@ -48,12 +48,12 @@ Small updates approved by JC on Dec 20, 2026 (all still to build):
 - **Log viewer:** Settings, System shows the dashboard's recent log (the last 200 lines, newest last) with a Refresh button. Tablet only. Passwords never appear in it.
   - Done when: the lines show and Refresh brings in new ones.
 
-### 1.4.3: Text size and evening dimming
+### 1.4.3: Text size, evening dimming + morning briefing (optional)
 - **Text size:** a slider in Settings, Screen (smaller to larger) that scales the whole dashboard; layout stays tidy at every step.
 - **Evening dimming:** instead of switching straight to night mode, the screen eases down over the hour before night mode starts. Settings, Screen has an on/off switch.
 - Done when: the slider changes text size live on the tablet, and the screen dims smoothly from 9:30 PM to 10:30 PM with the default night hours.
 
-### 1.4.4: Morning briefing (optional)
+**Morning briefing (optional), part of 1.4.3:**
 - Off by default; a switch in Settings, Screen.
 - When on: the first wake after night mode ends shows a full-screen card with a greeting, today's weather (high, low, rain chance), today's events, tonight's dinner and any weather alert. Tap Got it! or wait 2 minutes to close it. Shows once a day.
 - Done when: with the switch on, the first tap after 6:30 AM shows the briefing once, and with it off nothing changes.
@@ -74,12 +74,12 @@ Three branches: `next` (private staging repo, work in progress), `dev` (public, 
 
 ## Next roadmap: resizable widgets (the defining 2.0 feature)
 
-Decided and approved by JC on Dec 19, 2026. Scheduled as 1.4.5 to 1.4.7 in the table above, after the first four weeks.
+Decided and approved by JC on Dec 19, 2026. Scheduled as 1.4.4 (steps 1 and 2) and 1.4.5 (step 3) in the table above.
 
-**Step 1, widget modules (about one Sunday build).** Give every widget the same self-contained shape: its drawing code, compact view, smallest size, settings, styles and Spanish text in one place, and one way for the layout to ask it to redraw at a new size. Resizing then works the same for every widget, and new widgets become one drop-in piece. Browser code only: the server stays one file, so tablets on Live 1.4 can still install it.
+**Step 1 (1.4.4), widget modules.** Give every widget the same self-contained shape: its drawing code, compact view, smallest size, settings, styles and Spanish text in one place, and one way for the layout to ask it to redraw at a new size. Resizing then works the same for every widget, and new widgets become one drop-in piece. Browser code only: the server stays one file, so tablets on Live 1.4 can still install it.
 - Done when: all nine widgets use the shared shape, the dashboard looks and works exactly as before, and every existing test passes.
 
-**Step 2 (1.4.6), resizing:** dragging sides and corners, with no overlap and no gaps. **Step 3 (1.4.7):** adding and removing widgets, compact views and Reset layout. Together:
+**Step 2 (also 1.4.4), resizing:** dragging sides and corners, with no overlap and no gaps. **Step 3 (1.4.5):** adding and removing widgets, compact views and Reset layout. Together:
 
 - Press and drag any side or corner of any card, the calendar included, to resize it.
 - Cards never overlap and never leave a gap: growing one shrinks its neighbours, and the layout always fills the screen, however it was resized.
