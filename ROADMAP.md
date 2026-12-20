@@ -1,4 +1,4 @@
-# Roadmap: Dec 20, 2026 to Jan 17, 2027
+# Roadmap: Dec 20, 2026 to Feb 7, 2027 (v3.0)
 
 Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
@@ -9,6 +9,9 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | 1.4.3 | Sun Jan 3 | Text size, evening dimming + morning briefing (optional) | Planned |
 | 1.4.4 | Sun Jan 10 | Widget modules + resize by dragging sides and corners (resizing steps 1 and 2) | Planned |
 | 1.4.5 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
+| 1.4.6 | Sun Jan 24 | Lights groundwork: one light system layer, "Which lights do you have?" in Settings, LIFX | Planned |
+| 1.4.7 | Sun Jan 31 | Build your own widgets | Planned |
+| 3.0 | Sun Feb 7 | v3.0: one Lights widget for every light system (Hue, LIFX, TP-Link Kasa/Tapo, Home Assistant), build your own widgets finished, polish | Planned |
 
 Condensed by JC on Dec 20, 2026 from six weekly builds to four; nothing was dropped. Each Planned row is one Sunday build and includes everything listed in its section below.
 
@@ -58,10 +61,35 @@ Small updates approved by JC on Dec 20, 2026 (all still to build):
 - When on: the first wake after night mode ends shows a full-screen card with a greeting, today's weather (high, low, rain chance), today's events, tonight's dinner and any weather alert. Tap Got it! or wait 2 minutes to close it. Shows once a day.
 - Done when: with the switch on, the first tap after 6:30 AM shows the briefing once, and with it off nothing changes.
 
+## v3.0 (Sun Feb 7, 2027), built up over three Sundays
+
+Decided and approved by JC on Dec 20, 2026. The light systems picked: Philips Hue (already in), LIFX, TP-Link Kasa / Tapo, Home Assistant. Details of build your own widgets get JC's approval before 1.4.7 is built.
+
+**Nothing a family has set up is ever lost.** Every one of these builds keeps the Hue Bridge connection, the chosen rooms, the widget layout and sizes, card colors and every other setting exactly as they are. Old settings are carried forward into any new format (the Hue widget becomes the Lights widget with Hue already connected and the same rooms showing), and a backup is made before anything changes.
+
+### 1.4.6: Lights groundwork
+- One light system layer on the server: any system answers the same questions (rooms, lights, sensors) and takes the same commands (on/off, brightness, white, color, scenes). Hue moves onto it with no change anyone can see.
+- Settings, Lights asks "Which lights do you have?" with Philips Hue, LIFX, TP-Link Kasa / Tapo and Home Assistant. Hue is already ticked and connected for anyone who had it.
+- LIFX over home Wi-Fi (no account), shown in the Lights card next to Hue.
+- Done when: an existing Hue setup updates with nothing to redo (same rooms, same tiles, same layout), and a LIFX bulb on the network can be found, switched and colored.
+
+### 1.4.7: Build your own widgets
+- A "New widget" choice in the widget picker: pick a type, give it a name, an emoji and a color, and it appears in the picker next to the built-in widgets, resizable like them.
+- Types proposed (to confirm with JC before building): text card, countdown, clock for any city, events from one filter, a picture from a link (refreshed every few minutes), a number from a link, and a button that runs a light scene.
+- Done when: a family can make, edit and delete their own widget on the tablet, and it survives a restart and an update.
+
+### 3.0: Lights for every system, and polish
+- The Hue widget becomes the Lights widget: rooms and lights from every system ticked in Settings, together in one card, with the same tiles, colors and controls as today.
+- TP-Link Kasa / Tapo and Home Assistant join Hue and LIFX. Home Assistant also brings in any brand it controls, including HomeKit-only lights.
+- Build your own widgets finished from what 1.4.7 shows, plus fixes and polish across the board.
+- Done when: an existing Hue user updates to 3.0 with nothing to redo; each system can be added in Settings, Lights; and the Lights card controls lights from two systems side by side.
+- To check while building: newer Tapo devices need a TP-Link sign-in and encryption the server can't do with Python alone. If so, Tapo comes through Home Assistant, or JC decides on an extra package.
+
 ## How builds move
 
 Three branches: `next` (private staging repo, work in progress), `dev` (public, weekly test builds) and `live` (public, stable).
 
+0. **Updates never remove a family's setup.** Light connections, chosen rooms, widgets and layout, colors and all other settings carry forward through every build; format changes migrate the old settings, after a backup.
 1. **Work done in chat goes to `next`.** Each piece gets the next 1.4.x version, its CHANGELOG section and a row here marked "Ready on next" (or "In progress on next" if unfinished). Nothing from chat goes to `dev` or `live` directly.
 2. **Every Sunday at midnight (Central) the scheduled task compares `next` with `dev`:**
    - `next` is ahead and Ready: test it and publish it to `dev` as is.
