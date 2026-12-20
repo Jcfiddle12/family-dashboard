@@ -465,6 +465,7 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
                 failed[src] = str(e)
         with ThreadPoolExecutor(max_workers=min(6, len(need_now))) as ex:
             list(ex.map(grab, need_now))
+    problems = set()
     for cal in cfg.get("calendars", []):
         name, color = cal.get("name", "Calendar"), cal.get("color", "#4f8cff")
         if cal.get("source") == "dashboard":
@@ -479,12 +480,18 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
         cached = _cached_ics(src)
         if not cached:
             errors.append(f"{name}: {failed.get(src, 'not loaded yet')}")
+            if src in failed:
+                problems.add("calendar:" + name)
+                health_set("calendar:" + name, 'Calendar "%s" can\'t load' % name, failed[src])
             continue
         age = time.time() - cached[0]
         if age > refresh and not force:
             _refresh_in_background(src)
         if failed.get(src) or cached[2] or age > max(refresh * 4, 900):
             stale.append({"name": name, "saved": datetime.fromtimestamp(cached[0]).astimezone().isoformat(timespec="minutes")})
+        if failed.get(src) or cached[2]:
+            problems.add("calendar:" + name)
+            health_set("calendar:" + name, 'Calendar "%s" can\'t refresh' % name, failed.get(src) or cached[2])
         try:
             found = events_in_range(cached[1], range_start, range_end, name, color)
             if cal.get("person"):
@@ -493,6 +500,7 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
             results += found
         except Exception as e:
             errors.append(f"{name}: {e}")
+    health_clear_prefix("calendar:", keep=problems)
     results.sort(key=lambda e: (e["start"][:10], not e["allDay"], e["start"]))
     return results, errors, stale
 
@@ -635,6 +643,87 @@ _flight_state = {"good": None, "last_error": None}
 
 
 LOG_LINES = []  # the last lines of the log, for bug reports
+
+# ---------------------------------------------------------------------------
+# Health check: what isn't working right now, for the light on the toolbar
+# ---------------------------------------------------------------------------
+_health = {}
+_health_lock = threading.Lock()
+HEALTH_HINTS = {
+    "calendar": "Check that its link still works in Settings, Calendars. The last saved copy keeps showing meanwhile.",
+    "email": "Check the dashboard's email address and app password in Settings, Email.",
+    "email-net": "Usually the internet. It tries again every few minutes.",
+    "hue": "Check that the Hue Bridge is plugged in and on the same Wi-Fi. A fixed address for it in your router helps.",
+    "hue-auth": "Connect it again in Settings, Lights.",
+    "flights": "The free flight feeds are down or busy. It tries again by itself.",
+    "updates": "Usually the internet. It tries again by itself.",
+}
+
+
+def plain_error(e):
+    """Turns a technical error into a few plain words for the health list."""
+    t = str(e or "")
+    m = re.search(r"HTTP Error (\d{3})|\b(40[134]|5\d\d)\b", t)
+    code = m and (m.group(1) or m.group(2))
+    if code == "404":
+        return "The link wasn't found (404)."
+    if code in ("401", "403") and "agent proxy" not in t:
+        return "Access was refused (%s)." % code
+    if code and code.startswith("5"):
+        return "The service is having trouble (%s)." % code
+    low = t.lower()
+    if "timed out" in low or "timeout" in low:
+        return "It took too long to answer."
+    if "name or service not known" in low or "getaddrinfo" in low or "nodename" in low or "temporary failure in name resolution" in low:
+        return "No internet, or the address is wrong."
+    if "refused" in low:
+        return "Nothing answered at that address."
+    if "authenticationfailed" in low or "invalid credentials" in low or "login" in low:
+        return "The email or app password was not accepted."
+    if "urlopen error" in low or "tunnel" in low or "network is unreachable" in low:
+        return "Couldn't connect."
+    return re.sub(r"[<>]", "", t)[:120]
+
+
+def health_set(key, title=None, detail="", hint_key=None):
+    """Records a problem (or, with no title, clears it). The time it started is kept while it lasts."""
+    with _health_lock:
+        if not title:
+            _health.pop(key, None)
+            return
+        old = _health.get(key)
+        _health[key] = {"key": key, "title": title, "detail": re.sub(r"(https?|webcal)://\S+", "[link]", plain_error(detail)) if detail else "",
+                        "hint": HEALTH_HINTS.get(hint_key or key.split(":")[0], ""),
+                        "since": old["since"] if old else datetime.now().astimezone().isoformat(timespec="seconds")}
+
+
+def health_clear_prefix(prefix, keep=()):
+    with _health_lock:
+        for k in [k for k in _health if k.startswith(prefix) and k not in keep]:
+            _health.pop(k, None)
+
+
+def health_list():
+    with _health_lock:
+        return sorted(_health.values(), key=lambda p: p["since"])
+
+
+def health_worker():
+    """Checks the Hue Bridge every two minutes, even when the Lights card isn't showing."""
+    while True:
+        try:
+            h = _hue_cfg()
+            if h.get("username"):
+                r = _hue_call("GET", "/api/%s/config" % h["username"])
+                if isinstance(r, list):
+                    health_set("hue", "The Hue Bridge doesn't recognize this dashboard", "", "hue-auth")
+                else:
+                    health_set("hue")
+            else:
+                health_set("hue")
+        except Exception as e:
+            health_set("hue", "Can't reach the Hue Bridge", e)
+        time.sleep(120)
 
 
 def _log(msg):
@@ -1536,7 +1625,13 @@ def inbox_worker():
             if time.time() - last_imap >= every:
                 last_imap = time.time()
                 check_imap(cfg)
+                health_set("email")
+        except imaplib.IMAP4.error as e:
+            health_set("email", "Email sign-in failed", e)
+            print(f"Inbox sign-in problem: {e}")
+            last_imap = time.time()
         except Exception as e:
+            health_set("email", "Email forwarding can't connect", e, "email-net")
             print(f"Inbox check problem: {e}")
             try:
                 log_inbox("", "", f"Inbox check problem: {e}")
@@ -2211,7 +2306,12 @@ def _find_update(cfg):
 
 
 def check_update(cfg):
-    return _find_update(cfg)[0]
+    res = _find_update(cfg)[0]
+    if res.get("error") and "No release" not in res["error"]:
+        health_set("updates", "Can't check for updates", res["error"])
+    else:
+        health_set("updates")
+    return res
 
 
 WHATSNEW_FILE = os.path.join(HERE, "whatsnew.json")
@@ -2252,6 +2352,9 @@ def make_bug_report(cfg, body):
         facts.append("Screen: %s view, %s, %s" % (_clean_str(page.get("view"), 20) or "?",
                                                  _clean_str(page.get("size"), 20) or "?",
                                                  "Spanish" if cfg.get("language") == "es" else "English"))
+    now_wrong = [p["title"] for p in health_list()]
+    if now_wrong:
+        facts.append("Problems right now: " + _scrub("; ".join(now_wrong), cfg))
     reports = read_json(BUG_FILE, [])
     if not isinstance(reports, list):
         reports = []
@@ -2746,7 +2849,7 @@ class Handler(SimpleHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     # private links, passwords, lights and maintenance: only on the dashboard device
-    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/email", "/api/bugreport")
+    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/email", "/api/bugreport", "/api/health")
 
     def blocked(self, path, cfg):
         if path.startswith(self.LOCAL_ONLY) and not self.is_local(cfg):
@@ -2960,6 +3063,8 @@ class Handler(SimpleHTTPRequestHandler):
                 _update_state.update(checked=time.time(), available=None if info.get("downgrade") else info.get("available"))
                 return self.send_json(info)
             return self.send_json({"backups": list_backups(), "version": APP_VERSION})
+        if parsed.path == "/api/health":
+            return self.send_json({"problems": health_list()})
         if parsed.path == "/api/hue":
             try:
                 return self.send_json(hue_status())
@@ -2970,8 +3075,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"aircraft": lookup_aircraft(m.group(1))})
         if parsed.path == "/api/flights":
             try:
-                return self.send_json(get_flights(cfg))
+                d = get_flights(cfg)
+                health_set("flights")
+                return self.send_json(d)
             except Exception as e:
+                health_set("flights", "Flight data unavailable", e)
                 return self.send_json({"error": f"Flight data unavailable: {e}"}, 502)
         if parsed.path in ("/", "/index.html"):
             self.path = "/index.html"
@@ -2997,6 +3105,7 @@ def main():
     threading.Thread(target=inbox_worker, daemon=True).start()
     repair_missing_files()
     threading.Thread(target=nightly_worker, daemon=True).start()
+    threading.Thread(target=health_worker, daemon=True).start()
     print("Version %s" % APP_VERSION)
     if cfg.get("email_inbox", {}).get("enabled"):
         print(f"Checking {cfg['email_inbox'].get('username')} for forwarded emails.")

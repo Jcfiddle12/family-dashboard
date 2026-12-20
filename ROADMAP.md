@@ -4,7 +4,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 
 | Dev build | Date | Item | Status |
 |---|---|---|---|
-| 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | In progress on next (everything but the health check light is done) |
+| 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
 | 1.4.2 | Sun Dec 27 | Overlap warnings | Planned |
 | 1.4.3 | Sun Jan 3 | Text size and evening dimming | Planned |
 | 1.4.4 | Sun Jan 10 | Morning briefing (optional) | Planned |

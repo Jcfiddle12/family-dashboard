@@ -63,7 +63,7 @@ function passesFilters(e){return !activeFilters.length||e.filters.some(function(
 function lookCount(){return inboxLog.filter(function(l){return NEEDS_LOOK.indexOf(l.status)>=0}).length}
 function loadHidden(){try{return JSON.parse(localStorage.getItem("fd_hidden")||"[]")}catch(e){return []}}
 function getJSON(url){return fetch(url,{cache:"no-store"}).then(function(r){if(!r.ok)return r.json().catch(function(){return {}}).then(function(j){throw new Error(j.error||("HTTP "+r.status))});return r.json()})}
-function setStatus(){var parts=[syncStatus.cal,syncStatus.wx,syncStatus.fl].filter(Boolean);$("status").textContent=parts.join("   ")}
+function setStatus(){var parts=[syncStatus.cal,syncStatus.wx,syncStatus.fl].filter(Boolean);$("status").innerHTML=parts.map(function(t){return "<span>"+esc(t)+"</span>"}).join("   ")}
 
 /* ---------- clock + night mode ---------- */
 function minutesOf(hhmm){var p=(hhmm||"0:0").split(":");return (+p[0])*60+(+p[1]||0)}

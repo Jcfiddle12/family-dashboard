@@ -199,6 +199,10 @@ Updates   The dashboard checks GitHub once a day
 Backups   Every night after 3 AM your settings, Family calendar, widgets
           and on-screen changes are backed up; three weeks are kept. Back
           up now and Restore are in Settings, Updates and backups.
+Health    An amber dot on the toolbar means something has stopped working
+          for more than a minute: a calendar, email, weather, flights, the
+          Hue Bridge or the update check. Tap it to see what, since when and
+          what to try. It goes away by itself once things work again.
 Problems  On Dev builds a bug button sits on the toolbar. Say what went
           wrong and tap Make report; scan the QR code with your phone and a
           GitHub issue opens already filled in. Names, links and email

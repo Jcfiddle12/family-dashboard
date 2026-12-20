@@ -365,7 +365,13 @@ body.night .dv-meta .who{filter:brightness(1.25)}
 .alertbar[hidden]{display:none}
 .cal.has-alert .inbox-btn{top:82px}
 .al-body{white-space:pre-wrap;font-size:15px;line-height:1.45;max-height:46vh;overflow-y:auto;margin-top:10px}
-#bugBtn[hidden]{display:none}
+#bugBtn[hidden],#healthBtn[hidden]{display:none}
+.hdot{display:block;width:16px;height:16px;border-radius:50%;background:#ff9f0a;box-shadow:0 0 0 4px rgba(255,159,10,.25);animation:hpulse 2.4s ease-in-out infinite}
+@keyframes hpulse{50%{box-shadow:0 0 0 7px rgba(255,159,10,.12)}}
+@media (prefers-reduced-motion:reduce){.hdot{animation:none}}
+.hp{padding:12px 0;border-top:1px solid var(--line)}.hp:first-child{border-top:0}
+.hp-t{font-weight:700;font-size:17px}.hp-s{color:var(--muted);font-size:14px;margin-top:3px}.hp-d{word-break:break-word}
+.hp-h{font-size:15px;margin-top:6px}.hp-ok{color:var(--muted);padding:12px 0}
 /* a card blown up to full screen */
 #fullScrim{display:none}
 body.has-full #fullScrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:39}
@@ -448,3 +454,4 @@ body.night .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85
 .wd-bar{height:8px;border-radius:999px;background:var(--line);position:relative}
 .wd-bar i{position:absolute;top:0;bottom:0;border-radius:999px;background:linear-gradient(90deg,var(--rain),var(--sun))}
 .wd-day .rain{color:var(--rain);text-align:right}
+#status span+span{margin-left:14px}

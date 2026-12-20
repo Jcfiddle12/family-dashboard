@@ -12,7 +12,7 @@ Newest first. Live builds (1.4, 1.5, ...) are on the `live` branch. Dev builds (
 - Lights: a Sensors section under Bulbs shows Hue motion sensors (motion, temperature, battery) and switches (last used, battery). Tap a motion sensor to turn it on or off, like in the Hue app; hold any sensor for details. Lights that aren't in a room now show too. When every light is off, the All off button becomes All on, which brings every light back at its last brightness and color.
 - Sample data no longer points at any real area.
 - With Install updates overnight on, the dashboard checks again when the 3 AM install window opens, so a build published around midnight installs the same night.
-- (Health check light: added by the Sunday build.)
+- Health check light: an amber dot on the toolbar when something has stopped working for more than a minute (a calendar, email, weather, flights, the Hue Bridge or the update check). Tap it to see what, since when and what to try. It goes away by itself once things work again. Bug reports include what it shows.
 
 ## 1.5 (retired)
 - Published briefly as the start of the Dev channel. Its changes are in 1.4.1.
