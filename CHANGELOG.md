@@ -11,6 +11,7 @@ Newest first. Live builds (1.4, 1.5, ...) are on the `live` branch. Dev builds (
 - Full screen widgets: tap the background of any side card (not a button or row) and it fills the screen; the clock and countdown go big and centered. Tap the X, tap outside it, or leave it for 2 minutes to go back. The weather card still opens the full forecast.
 - Lights: a Sensors section under Bulbs shows Hue motion sensors (motion, temperature, battery) and switches (last used, battery). Tap a motion sensor to turn it on or off, like in the Hue app; hold any sensor for details. Lights that aren't in a room now show too. When every light is off, the All off button becomes All on, which brings every light back at its last brightness and color.
 - Sample data no longer points at any real area.
+- With Install updates overnight on, the dashboard checks again when the 3 AM install window opens, so a build published around midnight installs the same night.
 - (Health check light: added by the Sunday build.)
 
 ## 1.5 (retired)

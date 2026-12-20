@@ -45,7 +45,7 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 Three branches: `next` (private staging repo, work in progress), `dev` (public, weekly test builds) and `live` (public, stable).
 
 1. **Work done in chat goes to `next`.** Each piece gets the next 1.4.x version, its CHANGELOG section and a row here marked "Ready on next" (or "In progress on next" if unfinished). Nothing from chat goes to `dev` or `live` directly.
-2. **Every Sunday the scheduled task compares `next` with `dev`:**
+2. **Every Sunday at midnight (Central) the scheduled task compares `next` with `dev`:**
    - `next` is ahead and Ready: test it and publish it to `dev` as is.
    - `next` is ahead but In progress: finish that row's item, test, and publish to `dev` and `next`.
    - Same version on both: build the next Planned item as the next 1.4.x, test, and publish to `dev` and `next`.

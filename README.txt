@@ -183,7 +183,9 @@ Updates   The dashboard checks GitHub once a day
           (https://github.com/Jcfiddle12/family-dashboard). When a newer
           version is out, an orange dot shows on the gear. Open Settings,
           Updates and backups to read what's new and tap Install update,
-          or turn on Install updates overnight (3 to 5 AM, after a backup).
+          or turn on Install updates overnight (3 to 5 AM, after a backup; it
+          checks again at 3 AM, so new Dev builds from Sunday midnight install
+          that night).
           After an update, a popup shows what changed.
           Update channel: Live (stable, the live branch) or Dev (test
           builds, the dev branch). Dev also takes a Live build if it is

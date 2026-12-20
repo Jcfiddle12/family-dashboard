@@ -2062,7 +2062,10 @@ _update_state = {"checked": 0, "available": None, "installing": False}
 
 def daily_update_check(cfg, now):
     """Checks for a new version once a day. Installs it between 3 and 5 AM when Settings allows."""
-    if time.time() - _update_state["checked"] > 20 * 3600:
+    # once a day, plus a fresh look when the overnight install window opens, so a build
+    # published around midnight is found and installed the same night
+    in_window = cfg.get("auto_update") and 3 <= now.hour < 5
+    if time.time() - _update_state["checked"] > (3600 if in_window else 20 * 3600):
         _update_state["checked"] = time.time()
         try:
             info = check_update(cfg)
