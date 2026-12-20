@@ -208,6 +208,5 @@ Decided and approved by JC on Dec 19, 2026. Scheduled as 2.0 (steps 1 and 2) and
 - Done when: every card resizes from its edges and corners, adding or removing a widget refills the screen, and nothing overlaps or leaves a gap at any size.
 
 ## Not scheduled yet
-- Leave-by times for events with an address (needs a free maps key).
 - Card / transactions widget for a shared card (waiting on which bank, to pick SimpleFIN or card alert emails).
 - Event-triggered light scenes.
