@@ -5,7 +5,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | Dev build | Date | Item | Status |
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
-| 1.4.2 | Sun Dec 27 | Overlap warnings (+ What's new popup fix) | In progress on next (popup fix done, overlap warnings to build) |
+| 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | In progress on next (popup fix done; overlap warnings and the 7 small updates to build) |
 | 1.4.3 | Sun Jan 3 | Text size and evening dimming | Planned |
 | 1.4.4 | Sun Jan 10 | Morning briefing (optional) | Planned |
 | 1.4.5 | Sun Jan 17 | Widget modules (resizing step 1) | Planned |
@@ -24,11 +24,29 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 - **Health check light:** a small dot in the toolbar that stays hidden while everything works and turns amber when something stops: a calendar that can't refresh, the email inbox (sign-in or connection), weather, flights, the Hue bridge, or the update check. Tap it for a list of what's wrong, since when, and what to try.
 - Done when: unplugging the network or breaking a calendar link turns the light amber within a few minutes, and it clears by itself when fixed.
 
-### 1.4.2: Overlap warnings
+### 1.4.2: Overlap warnings + small updates
 - When one person has two timed events at the same time, both get a small warning mark in day view and the day gets a mark in month view. Tapping either event shows "Overlaps with ...".
 - Ignores all-day events, quiet calendars, Everyone events, and duplicates that are already merged into one.
 - On by default; a switch in Settings, Screen turns it off.
 - Done when: two overlapping events for the same person show the mark, and the same times for two different people don't.
+
+- **What's new popup fix (done):** each build carries its patch notes in js/notes.js, so the popup shows once after any install.
+
+Small updates approved by JC on Dec 20, 2026 (all still to build):
+- **Undo for All off:** the toast after All off gets an Undo. Undo puts back exactly the lights that were on, at their brightness and color, using a snapshot taken just before All off.
+  - Done when: All off, then Undo within the toast's time, restores every light as it was; lights that were already off stay off.
+- **Last checked time:** Settings, Updates and backups shows when the dashboard last checked GitHub and what it found ("Checked 9:41 PM, you're up to date", "Checked 9:41 PM, 1.4.3 is ready", "Checked 9:41 PM, couldn't reach GitHub").
+  - Done when: the line updates after Check again and after the daily check.
+- **Low sensor batteries:** a Hue sensor or switch at 15% battery or less shows in the health light ("Garage sensor battery is low (12%)", hint "Replace its battery soon."). It clears once the battery reads above 15%.
+  - Done when: a sensor reporting 12% lights the health dot after a minute, and one at 80% doesn't.
+- **Version on the clock:** holding the clock opens its card sheet as before, now with a line at the top showing the version, the update channel (Live or Dev), when the last update was installed and when it last checked.
+  - Done when: the line shows correct values on a Dev and a Live build.
+- **Updater file list:** make_release.py lists every file of the build in the manifest and in a files list inside the zip. The updater copies exactly the listed files (any folder inside the app folder; no absolute paths, no "..", never config.json or other data files), and falls back to today's rule when a build has no list.
+  - Done when: a test build that adds a file in a new folder (for example lib/test.py) installs it through Install update, and data files are untouched.
+- **Settings export and import:** Settings, Updates and backups gets Export settings (downloads one file with settings, people, calendars, filters, widgets, card colors, the Family calendar and on-screen changes) and Import settings (checks the file, makes a backup first, then restarts). Tablet only. The export holds private calendar links and the email app password, so the screen says to keep the file private.
+  - Done when: an export from one copy imported into a fresh install shows the same calendars, people, widgets and Family events.
+- **Log viewer:** Settings, System shows the dashboard's recent log (the last 200 lines, newest last) with a Refresh button. Tablet only. Passwords never appear in it.
+  - Done when: the lines show and Refresh brings in new ones.
 
 ### 1.4.3: Text size and evening dimming
 - **Text size:** a slider in Settings, Screen (smaller to larger) that scales the whole dashboard; layout stays tidy at every step.

@@ -4,7 +4,7 @@ Newest first. Live builds (1.4, 1.5, ...) are on the `live` branch. Dev builds (
 
 ## 1.4.2 (Dev, Dec 27, 2026)
 - The What's new popup now shows after every update, however it was installed: from Settings, overnight, or by hand from a zip. Each build carries its own patch notes.
-- (Overlap warnings: added by the Sunday build.)
+- (Overlap warnings and the small updates: added by the Sunday build.)
 
 ## 1.4.1 (Dev, Dec 20, 2026)
 - Patch notes: when an update is waiting, Settings, Updates and backups shows what's new in it before you install.
