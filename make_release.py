@@ -14,6 +14,9 @@ if os.path.exists(cl):
     notes = m.group(1).strip() if m else ''
 if not notes:
     sys.exit('Add a "## %s" section to CHANGELOG.md first.' % ver)
+# the notes ride along in js/notes.js: every updater copies js files, so the popup works however it was installed
+with open(os.path.join(repo, 'js', 'notes.js'), 'w', encoding='utf-8') as f:
+    f.write('"use strict";\n/* Made by make_release.py: this build\'s patch notes, for the What\'s new popup. */\nvar BUILD_NOTES=' + json.dumps({"version": ver, "notes": notes}) + ';\n')
 name = 'Family-Dashboard-%s.zip' % ver
 os.makedirs(out, exist_ok=True)
 zp = os.path.join(out, name)

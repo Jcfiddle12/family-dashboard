@@ -31,7 +31,7 @@ except ImportError:  # very old Python
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
-APP_VERSION = "1.4.1"
+APP_VERSION = "1.4.2"
 USER_AGENT = "FamilyDashboard/%s (personal home display)" % APP_VERSION
 
 
