@@ -43,7 +43,7 @@ function renderLegend(){
     html+='<span class="sep" aria-hidden="true"></span><button class="chip flt'+(activeFilters.length?"":" on")+'" data-filter="">All</button>'+
       fl.map(function(f){var on=activeFilters.indexOf(f.name)>=0;
         return '<button class="chip flt'+(on?" on":"")+'" data-filter="'+esc(f.name)+'" aria-pressed="'+on+'" style="--fc:'+esc(f.color||"var(--accent)")+'">'+(f.color?'<i style="background:'+esc(f.color)+'"></i>':"")+(f.emoji?esc(f.emoji)+" ":"")+esc(f.name)+'</button>'}).join("");
-  }else if(!DEMO||true){
+  }else{
     html+='<a class="chip hint" href="setup.html">+ Add your own filters</a>';
   }
   $("legend").innerHTML=html;

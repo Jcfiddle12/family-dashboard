@@ -68,7 +68,6 @@ button{font:inherit;color:inherit}
 .htile .hb{position:absolute;left:0;bottom:0;height:4px;background:currentColor;opacity:.45;border-radius:0 4px 0 0}
 .htile.sens{background:var(--panel2);color:var(--ink);border-color:var(--line)}
 .htile.sens.live{background:#2fbf71;color:#08210f;border-color:transparent}
-.htile.sens .sic{font-style:normal;margin-right:6px;opacity:.7}
 .htile .lowb{color:#ff9f0a;font-weight:700}
 .htile.sens.live .lowb{color:#5a2a00}
 .htile.off{background:var(--panel2);color:var(--muted);border-color:var(--line)}

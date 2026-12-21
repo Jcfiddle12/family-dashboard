@@ -741,7 +741,6 @@ TYPES = {
 }
 
 _route_cache = {}
-_type_cache = {}
 _flight_cache = {"time": 0, "data": None}
 _flight_lock = threading.Lock()
 
@@ -815,24 +814,6 @@ def lookup_aircraft(hex_id):
         info = {}
     _aircraft_cache[hex_id] = (time.time(), info)
     return info
-
-
-def lookup_type(hex_id):
-    """For local receivers that don't report aircraft type, ask adsbdb by Mode S hex."""
-    if not hex_id:
-        return None
-    if hex_id in _type_cache:
-        return _type_cache[hex_id]
-    t = None
-    try:
-        data = json.loads(http_get(f"https://api.adsbdb.com/v0/aircraft/{hex_id}", timeout=5))
-        ac = (data.get("response") or {}).get("aircraft") if isinstance(data.get("response"), dict) else None
-        if ac:
-            t = ac.get("icao_type") or ac.get("type")
-    except Exception:
-        t = None
-    _type_cache[hex_id] = t
-    return t
 
 
 # Free services with the same data format. Tried in this order until one answers.
@@ -1025,7 +1006,8 @@ def get_flights(cfg):
         cs = r["callsign"]
         route = lookup_route(cs) if re.fullmatch(r"[A-Z]{3}\d{1,4}[A-Z]{0,2}", cs) else None
         if not r["type_code"]:
-            r["type_code"] = lookup_type(r["hex"]) or ""
+            craft = lookup_aircraft(r["hex"])  # local receivers don't report the type
+            r["type_code"] = craft.get("icao_type") or craft.get("type") or ""
         r["type"] = TYPES.get(r["type_code"], r["type_code"])
         r["airline"] = (route or {}).get("airline") or AIRLINES.get(cs[:3], "") or ("Private" if r["reg"] and cs == r["reg"] else "")
         r["from"] = (route or {}).get("from")
@@ -1952,7 +1934,7 @@ def load_board():
 
 
 def save_board(body):
-    """Saves the side widgets and what they show: layout, family note, shopping list, countdown, world clocks."""
+    """Saves the side widgets and what they show: layout, family note, meals, countdown, world clocks."""
     with _board_lock:
         b = load_board()
         if "layout" in body:
@@ -2846,18 +2828,16 @@ def settle_update():
     return False
 
 
-def apply_update(cfg, force_file=None):
+def apply_update(cfg):
     import zipfile, io, hashlib
     info, man = _find_update(cfg)
-    if force_file:
-        man = None
     data = None
     if info.get("source") == "online" and man:
         data = http_get(man["url"], timeout=120, fresh=True)
         want = str(man.get("sha256") or "").lower()
         if want and hashlib.sha256(data).hexdigest() != want:
             raise ValueError("The download didn't match its checksum, so it wasn't installed.")
-    elif info.get("source") == "downloads" or force_file:
+    elif info.get("source") == "downloads":
         cands = _download_candidates()
         if not cands:
             raise ValueError("No Family Dashboard zip in Downloads.")

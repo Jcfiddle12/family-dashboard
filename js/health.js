@@ -3,7 +3,6 @@
    Hidden while everything works. Turns amber once something has been failing for a minute,
    and clears itself when it works again. Tap it for what's wrong and what to try. */
 var healthProblems=[],wxSince=0;
-function healthTitle(p){return p.title}
 function loadHealth(){
   if(DEMO)return;
   var local=[];

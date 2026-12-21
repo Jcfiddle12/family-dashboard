@@ -2,7 +2,6 @@
 "use strict";
 /* ---------- card colors, changed on the screen ---------- */
 var CARD_TINTS=["#4f8cff","#1a9c9c","#2bb673","#8fbf3a","#d4a017","#e0913a","#c2412d","#e0569b","#8b6cf0","#64748b","#8a6a4f"];
-var CARD_NAMES={clock:"Clock",weather:"Weather",flights:"Flights",calendar:"Calendar"};
 function cardLook(name){var o=overrides["card|"+name]||{};return {color:o.color||"",strong:!!o.strong}}
 function applyCardColors(){
   document.querySelectorAll("[data-card]").forEach(function(el){

@@ -70,7 +70,6 @@ $("modal").onclick=function(e){
     saveBoard({note:{text:nv}}).then(function(){$("modal").hidden=true;toast(nv?"Note saved":"Note cleared",function(){saveBoard({note:{text:prevNote}})})});return}
   if(id==="noteClear"){$("noteIn").value="";return}
   if(id==="noteEdit2"){editNote();return}
-  if(id==="slSave"){addListItem();return}
   var cm=e.target.closest("[data-cdmode]");
   if(cm){document.querySelectorAll("#cdMode button").forEach(function(x){x.classList.toggle("on",x===cm)});var f=cm.getAttribute("data-cdmode")==="filter";$("cdDate").hidden=f;if($("cdFilter"))$("cdFilter").hidden=!f;return}
   var ce=e.target.closest("[data-cdemo]");
@@ -151,7 +150,6 @@ $("refreshBtn").onclick=function(){
   Promise.all([loadEvents(true),loadInbox()]).then(function(){toast("Up to date");b.disabled=false});
   loadWeather();loadFlights();
 };
-$("notice").onclick=function(e){if(e.target.id==="dismiss"){savePref("fd_dismissed",loadPref("fd_dismissed","")+","+e.target.dataset.id);renderNotice()}};
 ["pointerdown","keydown"].forEach(function(t){document.addEventListener(t,function(){lastTouch=Date.now();applyTheme()},true)});
 
 // After a few minutes untouched (Settings, Screen), go back to this month and tidy up
@@ -162,7 +160,7 @@ setInterval(function(){
     $("modal").hidden=true;setPainting(false);if(calMenuOpen){calMenuOpen=false;renderLegend()}
   }
   closeDrawer();$("toast").hidden=true;
-  ["unList","mlList","hueList","flList","slItems"].forEach(function(id){var el=$(id);if(el)el.scrollTop=0});
+  ["unList","mlList","hueList","flList"].forEach(function(id){var el=$(id);if(el)el.scrollTop=0});
   var wh=$("wxHours");if(wh)wh.scrollLeft=0;
   var t=startOfDay(new Date());
   if(view!=="month"||anchor.getMonth()!==t.getMonth()||anchor.getFullYear()!==t.getFullYear()){view="month";anchor=t;render();loadEvents()}
