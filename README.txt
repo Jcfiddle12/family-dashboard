@@ -190,15 +190,19 @@ Updates   The dashboard checks GitHub once a day
           Update channel: Live (stable, the live branch) or Dev (test
           builds, the dev branch). Dev also takes a Live build if it is
           newer. Switch to Live goes back to the stable version.
-          Every download is checked against its checksum, and the old
-          version is backed up first. Your settings, calendars, passwords
-          and Family events are never replaced by an update.
+          Every download is checked against its checksum and tried out
+          before it is installed, which can take a minute. The old version
+          and your data are backed up first. If the new version won't stay
+          running, the old one comes back by itself. Your settings,
+          calendars, passwords and Family events are never replaced by an
+          update.
           Older versions are in the builds folder on GitHub. Offline? Put a
           zip in Downloads and tap Install update; the highest version is
           used.
 Backups   Every night after 3 AM your settings, Family calendar, widgets
           and on-screen changes are backed up; three weeks are kept. Back
-          up now and Restore are in Settings, Updates and backups.
+          up now and Restore are in Settings, Updates and backups. If a
+          file gets damaged, the newest backup is used by itself.
 Health    An amber dot on the toolbar means something has stopped working
           for more than a minute: a calendar, email, weather, flights, the
           Hue Bridge or the update check. Tap it to see what, since when and
@@ -226,4 +230,6 @@ PRIVACY
 config.json holds your private calendar links and the email app password.
 Don't share it. The dashboard only listens on this device unless you change
 "host", and the browser can't download config.json or the Family calendar
-file from it.
+file from it. Other websites can't reach it either. If you open the
+dashboard by a name of your own, like dash.example.com, add that name to
+config.json:  "allowed_hosts": ["dash.example.com"]

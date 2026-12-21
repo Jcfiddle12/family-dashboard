@@ -5,7 +5,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | Dev build | Date | Item | Status |
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
-| 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | In progress on next (popup fix done; overlap warnings and the 7 small updates to build) |
+| 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | In progress on next (popup fix and the bug fixes below done; overlap warnings and the 7 small updates to build) |
 | 1.4.3 | Sun Jan 3 | Text size, evening dimming, morning briefing (optional) + birthdays and anniversaries | Planned |
 | 2.0 | Sun Jan 10 | v2.0: Widget modules + resize by dragging sides and corners (resizing steps 1 and 2) | Planned |
 | 2.0.1 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
@@ -54,6 +54,7 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 - On by default; a switch in Settings, Screen turns it off.
 - Done when: two overlapping events for the same person show the mark, and the same times for two different people don't.
 
+- **Bug fixes from the Dec 21 review (done):** repeating events and time zones, damaged or replaced data files, backups, email checks, a test run before each install with a way back, startup without the sample family, other websites kept out, the build's channel stamped by make_release.py. Tests for all of it are in `tests/` (`python3 -m unittest discover tests` and `node tests/test_browser.js`); run them before every release.
 - **What's new popup fix (done):** each build carries its patch notes in js/notes.js, so the popup shows once after any install.
 
 Small updates approved by JC on Dec 20, 2026 (all still to build):

@@ -1,9 +1,19 @@
 # Patch notes
 
-Newest first. Live builds (1.4, 1.5, ...) are on the `live` branch. Dev builds (1.4.1, 1.4.2, ...) are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
+Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
 
 ## 1.4.2 (Dev, Dec 27, 2026)
 - The What's new popup now shows after every update, however it was installed: from Settings, overnight, or by hand from a zip. Each build carries its own patch notes.
+- Right after an update or restart, the dashboard and Settings wait for the program to answer. They used to show a sample family instead, which looked like your own people and events were gone.
+- Your data is safer: a damaged file is replaced with your newest backup instead of starting empty, unzipping a new version over the app folder keeps your settings, and every update makes a backup first. The health light says when a backup was used.
+- Updates are tried out before they are installed. If a new version still won't stay running, the dashboard goes back to the version before by itself and doesn't install that one overnight again.
+- Three weeks of nightly backups are always kept. Failed overnight updates used to push them out.
+- Repeating events stay at the right time all year, including events from Outlook calendars and from forwarded invites, and in the Family calendar on your phones. Some were an hour off after a clock change.
+- Rules like "first weekday of the month" show on the right days, and one unreadable event no longer hides its whole calendar.
+- Email checks no longer stop when a mail server doesn't answer or a dropped file can't be read, and failed checks no longer fill the inbox history.
+- The screen opens right away when the internet is down.
+- Other websites open in the same browser can't read or change the dashboard.
+- Overnight and Downloads installs skip the retired 1.5 build.
 - (Overlap warnings and the small updates: added by the Sunday build.)
 
 ## 1.4.1 (Dev, Dec 20, 2026)
