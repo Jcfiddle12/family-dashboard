@@ -13,7 +13,7 @@ function demoEvents(rs,re){
     at(o+1,9,0,60,"Team briefing",'Alex Work');at(o+2,13,0,90,"Analysis review",'Alex Work');at(o+4,10,0,60,"Weekly sync",'Alex Work');
     all(o+2,1,"Trash and recycling",'Shared');
     at(o+2,7,0,60,"Yoga",'Sam');at(o+4,7,0,60,"Yoga",'Sam');
-    at(o+6,9,30,90,"Grocery run",'Shared',"H-E-B");
+    at(o+6,9,30,90,"Grocery run",'Shared',"Grocery store");
   }
   at(1,12,0,60,"Lunch with Chris",'Alex',"Downtown");
   at(4,19,0,180,"Concert",'Alex',"Downtown");
@@ -21,7 +21,7 @@ function demoEvents(rs,re){
   at(3,16,0,45,"Hair appointment",'Sam');
   at(5,19,0,120,"Book club",'Sam',"Sarah's place");
   all(15,3,"Fredericksburg cabin",'Family');
-  at(6,19,0,150,"Dinner with the Millers",'Alex',"Lucia, Downtown");at(6,19,0,150,"Dinner with the Millers",'Sam');
+  at(6,19,0,150,"Dinner with the Millers",'Alex',"Downtown");at(6,19,0,150,"Dinner with the Millers",'Sam');
   at(0,11,0,90,"Brunch",'Shared');
   at(6,13,0,240,"Friends over for dinner",'Shared',"Home");
   all(12,1,"Christmas Eve",'US Holidays');all(13,1,"Christmas Day",'US Holidays');all(19,1,"New Year's Eve",'US Holidays');all(20,1,"New Year's Day",'US Holidays');
@@ -74,13 +74,13 @@ function demoPersonFor(addr){var p=demoPeople.filter(function(x){return x.emails
 function demoIsAllowed(addr){return !!demoPersonFor(addr)||demoAllowed.indexOf(addr)>=0}
 (function seedInbox(){
   var d=addDays(startOfDay(new Date()),3);d.setHours(15,30);
-  demoFamily.push({id:"d90",title:"Pediatrician appointment",allDay:false,start:d.toISOString(),end:new Date(d.getTime()+3600000).toISOString(),location:"Cook Children's, Hurst",description:"",person:"Alex",source:{type:"email",from:"alex@example.com",subject:"Fwd: Appointment confirmed"},added:new Date(Date.now()-3600000).toISOString()});
+  demoFamily.push({id:"d90",title:"Pediatrician appointment",allDay:false,start:d.toISOString(),end:new Date(d.getTime()+3600000).toISOString(),location:"Children's clinic",description:"",person:"Alex",source:{type:"email",from:"alex@example.com",subject:"Fwd: Appointment confirmed"},added:new Date(Date.now()-3600000).toISOString()});
   demoLog.push({id:"l90",time:new Date(Date.now()-3600000).toISOString(),from:"alex@example.com",subject:"Fwd: Appointment confirmed",result:"Added 1 event for Alex (built-in reader)",added:["d90"],person:"Alex",status:"review",reason:"sender",preview:"Your appointment with Dr. Lee is confirmed for "+DOWL[d.getDay()]+" at 3:30 PM."});
   demoLog.push({id:"l91",time:new Date(Date.now()-7200000).toISOString(),from:"sam@example.com",subject:"Fwd: Spring soccer signups",result:"No date found, nothing added",added:[],person:"Sam",status:"no-date",reason:"sender",preview:"Registration for spring soccer is open now. Practices are weeknights and games are on Saturdays. Sign up on the league site."});
 })();
 (function seedFamily(){
   var ws=weekStart(new Date()),s=addDays(ws,5);s.setHours(10,0,0,0);
-  demoFamily.push({id:"d0",title:"Birthday party at the park",allDay:false,start:s.toISOString(),end:new Date(s.getTime()+7200000).toISOString(),location:"Bob Jones Park",description:"",person:"Everyone",source:{type:"email",from:"sam@example.com",subject:"Fwd: Birthday party invite"},added:new Date(Date.now()-86400000*4).toISOString()});
+  demoFamily.push({id:"d0",title:"Birthday party at the park",allDay:false,start:s.toISOString(),end:new Date(s.getTime()+7200000).toISOString(),location:"City park",description:"",person:"Everyone",source:{type:"email",from:"sam@example.com",subject:"Fwd: Birthday party invite"},added:new Date(Date.now()-86400000*4).toISOString()});
 })();
 
 /* ---------- data access: the local server, or in-page sample data ---------- */
