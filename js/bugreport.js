@@ -32,10 +32,7 @@ function makeBugReport(){
       '<div class="bug-qr">'+bugQR(r.url)+'</div>'+
       '<p class="bug-sub">A copy is saved on this tablet.</p>');
   };
-  if(DEMO){done({id:1,url:"https://github.com/Jcfiddle12/family-dashboard/issues/new?title="+encodeURIComponent((cfg.version||"")+": "+text.slice(0,70))+"&body="+encodeURIComponent(text)});return}
-  fetch("/api/bugreport",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})
-    .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||"Couldn't make the report.");return j})})
-    .then(done)
+  api.bugReport(body).then(done)
     .catch(function(e){if($("bugMake"))$("bugMake").disabled=false;if($("bugErr"))$("bugErr").textContent=e.message||"Couldn't make the report."});
 }
 document.addEventListener("click",function(e){

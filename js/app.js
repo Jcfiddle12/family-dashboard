@@ -221,7 +221,7 @@ function boot(){
     cfg=Object.assign(cfg,c);booted=true;$("reconnect").hidden=true;start();
   },function(){I18N.apply(loadPref("fd_lang","en"));$("reconnect").hidden=false;setTimeout(boot,3000)});
 }
-if(DEMO)start();else boot();
+if(DEMO||TESTBED)loadScript("js/demo.js").then(DEMO?start:boot);else boot();
 
 
 /* ---------- what's new, shown once after an update installs ---------- */

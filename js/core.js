@@ -6,15 +6,8 @@ var params = new URLSearchParams(location.search);
 var DEMO = params.has("demo") || location.protocol === "file:";
 var TESTBED = params.has("testbed");
 var forceNight = false;
-var cfg = {
-  location:{name:"Austin, TX",lat:30.267,lon:-97.743},
-  people:[{name:"Alex",color:"#4f8cff"},{name:"Sam",color:"#e0569b"}],
-  calendars:[{name:"Family",color:"#2bb673",family:true,configured:true},{name:"Alex",color:"#4f8cff",person:"Alex",configured:true},{name:"Alex Work",color:"#8b6cf0",person:"Alex",configured:true},{name:"Sam",color:"#e0569b",person:"Sam",configured:true},{name:"Shared",color:"#1a9c9c",configured:true},{name:"US Holidays",color:"#e0913a",configured:true,quiet:true}],
-  flights:{radius_miles:10,refresh_seconds:15,source:"online"},
-  night_dim:{enabled:true,start:"22:30",end:"06:30"},
-  calendar_refresh_minutes:10,
-  filters:[{name:"Trips",color:"#4f8cff",emoji:"✈️"},{name:"Appointments",color:"#c2412d",emoji:"🏥"}]
-};
+// Filled in from the server (or js/demo.js) before anything is drawn
+var cfg = {location:{},people:[],calendars:[],filters:[],flights:{radius_miles:10,refresh_seconds:15},night_dim:{enabled:true,start:"22:30",end:"06:30"}};
 var view = "month";
 var anchor = startOfDay(new Date());
 var events = [];
@@ -30,6 +23,15 @@ var syncStatus = {cal:"", wx:"", fl:""};
 
 /* ---------- helpers ---------- */
 function $(id){return document.getElementById(id)}
+/* adds a script that isn't needed at startup, the first time it's wanted */
+var scripts={};
+function loadScript(src){
+  return scripts[src]||(scripts[src]=new Promise(function(done,fail){
+    var el=document.createElement("script");el.src=src;el.onload=done;
+    el.onerror=function(){delete scripts[src];fail(new Error())};
+    document.head.appendChild(el);
+  }));
+}
 /* press and hold: fn(el) runs after ms on an element matching sel inside root.
    Moving a finger cancels it, and the tap that ends a hold doesn't count as a tap. */
 function onHold(root,sel,ms,fn,skip){
@@ -164,7 +166,7 @@ function renderWeather(w){
 /* ---------- flights ---------- */
 var flights=[];
 function loadFlights(){
-  (DEMO?Promise.resolve(demoFlights()):getJSON("/api/flights")).then(function(d){flights=d.flights||[];renderFlights(d);syncStatus.fl="";setStatus()})
+  api.flights().then(function(d){flights=d.flights||[];renderFlights(d);syncStatus.fl="";setStatus()})
    .catch(function(e){$("flList").innerHTML='<div class="empty">Flight data unavailable right now.</div>';$("flCount").textContent="";syncStatus.fl="Flights offline";setStatus()});
 }
 function renderFlights(d){

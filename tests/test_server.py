@@ -475,7 +475,7 @@ class Running(unittest.TestCase):
         self.wait_for(VERSION)
         self.check_kept()
         self.assertIn(VERSION.encode(), self.call("GET", "/js/notes.js")[1])  # for the What's new popup
-        for page in ("/", "/setup.html", "/js/notes.js"):
+        for page in ("/", "/setup.html", "/js/notes.js", "/js/demo.js"):
             self.assertEqual(self.call("GET", page)[0], 200)
 
     def test_update_from_live(self):

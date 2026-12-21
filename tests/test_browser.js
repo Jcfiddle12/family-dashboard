@@ -24,7 +24,8 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
   async function open(route) {
     const c = await browser.newContext({ viewport: { width: 1340, height: 800 } }), p = await c.newPage();
     p.errors = []; p.on('pageerror', e => p.errors.push(e.message));
-    await p.route(u => u.origin !== HOME, r => r.abort());
+    p.asked = []; p.on('request', r => p.asked.push(new URL(r.url()).pathname));
+    await p.route(u => u.origin !== HOME && u.protocol !== 'file:', r => r.abort());
     if (route) await route(p);
     return p;
   }
@@ -43,6 +44,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.waitForTimeout(1500);
       assert.deepStrictEqual(p.errors, []);
       assert.strictEqual(await p.locator('.demo-tag').count(), 0);
+      assert.deepStrictEqual(p.asked.filter(u => /demo/.test(u)), [], 'loaded at startup');
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'dashboard.png') });
     }),
     ...[['no answer', down], ['an error', broken]].map(([what, how]) => test('dashboard waits when the program gives ' + what + ' at first', async () => {
@@ -75,9 +77,18 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.goto(HOME);
       await p.waitForFunction(() => getComputedStyle(document.body).outlineColor === 'rgb(1, 2, 3)');
     }),
-    test('sample page still works', async () => {
-      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForTimeout(500);
-      assert.deepStrictEqual(p.errors, []);
+    test('sample page still works, also opened as a file, and never asks the server', async () => {
+      for (const url of [HOME + '/?demo=1', 'file://' + path.join(dir, 'index.html')]) {
+        const p = await open(); await p.goto(url); await p.waitForSelector('.demo-tag'); await p.waitForTimeout(500);
+        assert.ok(await p.evaluate(() => events.length > 20 && flights.length > 5 && cfg.people[0].name === 'Alex'), url);
+        assert.deepStrictEqual(p.asked.filter(u => u.startsWith('/api/')), []);
+        assert.deepStrictEqual(p.errors, []);
+      }
+      const src = f => fs.readFileSync(path.join(REPO, 'js', f), 'utf8');
+      const calls = [...src('data.js').matchAll(/^  (\w+):function/gm)].map(m => m[1]).filter(n => n !== 'config' && n !== 'whatsNewSeen');
+      const sample = src('demo.js'), answers = sample.slice(sample.indexOf('Object.assign(api,{'));
+      assert.ok(calls.length > 20);
+      assert.deepStrictEqual(calls.filter(n => !new RegExp('\\b' + n + ':').test(answers)), [], 'no sample answer in js/demo.js');
       const q = await open(); await q.goto(HOME + '/setup.html?demo=1&settings&section=people'); await q.waitForSelector('[data-person-name="0"]');
       assert.deepStrictEqual(q.errors, []);
     }),
