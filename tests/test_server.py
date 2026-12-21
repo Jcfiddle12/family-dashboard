@@ -475,7 +475,7 @@ class Running(unittest.TestCase):
         self.wait_for(VERSION)
         self.check_kept()
         self.assertIn(VERSION.encode(), self.call("GET", "/js/notes.js")[1])  # for the What's new popup
-        for page in ("/", "/setup.html", "/js/notes.js", "/js/demo.js"):
+        for page in ("/", "/setup.html", "/js/notes.js", "/js/demo.js", "/js/qrcode.js"):
             self.assertEqual(self.call("GET", page)[0], 200)
 
     def test_update_from_live(self):
@@ -509,6 +509,9 @@ class Running(unittest.TestCase):
 
     def test_a_version_missing_a_script_is_not_installed(self):
         self.refuses(without=["js/widgets.js"])
+
+    def test_nor_one_missing_a_script_that_loads_later(self):
+        self.refuses(without=["js/qrcode.js"])
 
     def test_a_version_that_keeps_stopping_is_taken_back_out(self):
         # passes its test run, then stops a second after every real start, after changing the settings

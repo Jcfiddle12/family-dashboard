@@ -32,7 +32,7 @@ function makeBugReport(){
       '<div class="bug-qr">'+bugQR(r.url)+'</div>'+
       '<p class="bug-sub">A copy is saved on this tablet.</p>');
   };
-  api.bugReport(body).then(done)
+  loadScript("js/qrcode.js").then(function(){return api.bugReport(body)}).then(done)
     .catch(function(e){if($("bugMake"))$("bugMake").disabled=false;if($("bugErr"))$("bugErr").textContent=e.message||"Couldn't make the report."});
 }
 document.addEventListener("click",function(e){

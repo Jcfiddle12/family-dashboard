@@ -44,7 +44,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.waitForTimeout(1500);
       assert.deepStrictEqual(p.errors, []);
       assert.strictEqual(await p.locator('.demo-tag').count(), 0);
-      assert.deepStrictEqual(p.asked.filter(u => /demo/.test(u)), [], 'loaded at startup');
+      assert.deepStrictEqual(p.asked.filter(u => /demo|qrcode/.test(u)), [], 'loaded at startup');
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'dashboard.png') });
     }),
     ...[['no answer', down], ['an error', broken]].map(([what, how]) => test('dashboard waits when the program gives ' + what + ' at first', async () => {
@@ -93,6 +93,18 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       assert.deepStrictEqual(q.errors, []);
     }),
   ]);
+  await test('a problem report draws its QR code, and can be tried again', async () => {
+    let fail = true;
+    const p = await open(p => p.route(HOME + '/js/qrcode.js', r => fail ? r.abort() : r.continue()));
+    await p.goto(HOME); await p.waitForFunction(() => document.getElementById('place').textContent === 'My Home');
+    await p.evaluate(() => { document.getElementById('whatsNew').hidden = true; showBugReport(); });
+    await p.fill('#bugText', 'The clock is wrong'); await p.click('#bugMake');
+    await p.waitForFunction(() => /Couldn't make the report/.test(document.getElementById('bugErr').textContent));
+    fail = false; await p.click('#bugMake'); await p.waitForSelector('.bug-qr svg');
+    assert.ok(await p.evaluate(() => document.querySelector('.bug-qr svg path').getAttribute('d').length > 1000));
+    assert.deepStrictEqual(p.errors, []);
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'report.png') });
+  });
   await test('a restored or damaged file shows in the health light, in both languages', async () => {
     for (const [lang, title, hint] of [['en', 'Widgets file was damaged', 'There was no backup'], ['es', 'El archivo de widgets estaba dañado', 'No había un respaldo']]) {
       cfg.language = lang; save();
