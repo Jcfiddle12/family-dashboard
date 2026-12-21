@@ -185,12 +185,7 @@ var lastDay=ymd(new Date());
 setInterval(function(){var d=ymd(new Date());if(d!==lastDay){lastDay=d;anchor=startOfDay(new Date());loadEvents();loadWeather()}else render()},60000);
 
 function start(){
-  setTimeout(function(){
-    var seen="";try{seen=localStorage.getItem("fd_seen_ver")||""}catch(_){}
-    var built=(typeof BUILD_NOTES!=="undefined")?BUILD_NOTES:null;
-    if(cfg.whats_new)showWhatsNew(cfg.whats_new);
-    else if(!DEMO&&built&&built.version===cfg.version&&seen!==cfg.version)showWhatsNew(built);
-  },600);
+  if(cfg.whats_new)setTimeout(showWhatsNew,600);
   initBugReport();
   setTimeout(loadHealth,3000);setInterval(loadHealth,30000);
   var ud=document.getElementById("updDot");if(ud){ud.hidden=!cfg.update_available;if(cfg.update_available){ud.title="Version "+cfg.update_available+" is ready"}}
@@ -224,19 +219,13 @@ function boot(){
 if(DEMO||TESTBED)loadScript("js/demo.js").then(DEMO?start:boot);else boot();
 
 
-/* ---------- what's new, shown once after an update installs ---------- */
-function showWhatsNew(w){
-  if(!w||!w.version)return;
-  var lines=String(w.notes||"").split(/\n/).map(function(l){return l.trim()}).filter(Boolean);
-  $("wnTitle").textContent="Updated to version "+w.version;
-  $("wnSub").textContent=lines.length?"Here's what's new.":"The dashboard is up to date.";
-  $("wnList").innerHTML=lines.map(function(l){
+/* ---------- what's new, once after each update ---------- */
+function showWhatsNew(){
+  if(typeof BUILD_NOTES==="undefined"||BUILD_NOTES.version!==cfg.version)return;
+  $("wnTitle").textContent="Updated to version "+cfg.version;
+  $("wnList").innerHTML=BUILD_NOTES.notes.split("\n").map(function(l){return l.trim()}).filter(Boolean).map(function(l){
     return /^[-*\u2022]\s*/.test(l)?"<li>"+esc(l.replace(/^[-*\u2022]\s*/,""))+"</li>":"<p>"+esc(l)+"</p>";
   }).join("");
   $("whatsNew").hidden=false;
-  $("wnOk").onclick=function(){
-    $("whatsNew").hidden=true;
-    try{localStorage.setItem("fd_seen_ver",w.version)}catch(_){}
-    if(!DEMO)fetch("/api/whatsnew/seen",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).catch(function(){});
-  };
+  $("wnOk").onclick=function(){$("whatsNew").hidden=true;api.whatsNewSeen().catch(function(){})};
 }

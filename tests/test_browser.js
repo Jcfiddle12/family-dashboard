@@ -105,6 +105,18 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     assert.deepStrictEqual(p.errors, []);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'report.png') });
   });
+  await test("What's new shows after an update until someone taps Got it, on every screen", async () => {
+    const version = fs.readFileSync(path.join(REPO, 'server.py'), 'utf8').match(/APP_VERSION = "([^"]+)"/)[1];
+    for (const again of [1, 2]) {
+      const p = await open(); await p.goto(HOME); await p.waitForSelector('#whatsNew:not([hidden])');
+      assert.strictEqual(await p.innerText('#wnTitle'), 'Updated to version ' + version);
+      assert.ok(await p.locator('#wnList li').count() > 0);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'whatsnew.png') });
+      if (again === 2) await Promise.all([p.waitForResponse(/whatsnew\/seen/), p.click('#wnOk')]);
+    }
+    const p = await open(); await p.goto(HOME); await p.waitForTimeout(1500);
+    assert.strictEqual(await p.isVisible('#whatsNew'), false);
+  });
   await test('a restored or damaged file shows in the health light, in both languages', async () => {
     for (const [lang, title, hint] of [['en', 'Widgets file was damaged', 'There was no backup'], ['es', 'El archivo de widgets estaba dañado', 'No había un respaldo']]) {
       cfg.language = lang; save();

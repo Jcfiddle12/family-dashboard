@@ -384,6 +384,20 @@ class Release(Case):
         self.assertFalse(self.s.is_dev_build())
 
 
+class WhatsNew(Case):
+    def test_once_after_each_update(self):
+        s, path = self.s, os.path.join(self.dir, "whatsnew.json")
+        self.assertTrue(s.whats_new())  # unzipped or installed by hand: nothing saved yet
+        for old in ('{"version": "%s", "notes": "- New."}' % VERSION, '[]', '{"seen": "1.0"}', '{"se'):  # the first is what 1.4.1 writes
+            put(self.dir, "whatsnew.json", old)
+            self.assertTrue(s.whats_new(), old)
+        s.whats_new_seen()
+        self.assertFalse(s.whats_new())
+        s.APP_VERSION = "9.9.9"
+        self.assertTrue(s.whats_new())
+        self.assertTrue(os.path.exists(path))
+
+
 class Running(unittest.TestCase):
     """A real dashboard, started and restarted the way the tablet does it."""
 
@@ -477,6 +491,21 @@ class Running(unittest.TestCase):
         self.assertIn(VERSION.encode(), self.call("GET", "/js/notes.js")[1])  # for the What's new popup
         for page in ("/", "/setup.html", "/js/notes.js", "/js/demo.js", "/js/qrcode.js"):
             self.assertEqual(self.call("GET", page)[0], 200)
+        self.assertTrue(self.call("GET", "/api/config")[1]["whats_new"])
+        self.assertEqual(self.call("POST", "/api/whatsnew/seen", {})[0], 200)
+        self.assertFalse(self.call("GET", "/api/config")[1]["whats_new"])
+
+    def test_nothing_is_new_on_a_new_tablet(self):
+        self.install(REPO, self.serve(build(os.path.join(self.tmp, "new"), "9.9.9")))
+        blank = get(REPO, "config.json")
+        blank["port"] = self.cfg["port"]
+        put(self.app, "config.json", json.dumps(blank))
+        for f in DATA:
+            os.remove(os.path.join(self.app, f))
+        self.run_app()
+        self.assertFalse(self.call("GET", "/api/config")[1]["whats_new"])
+        put(self.app, "config.json", json.dumps(self.cfg))  # set up, then the first update
+        self.assertFalse(self.call("GET", "/api/config")[1]["whats_new"])
 
     def test_update_from_live(self):
         self.update_from("1.4")

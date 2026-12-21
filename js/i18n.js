@@ -225,7 +225,7 @@ var I18N = (function () {
     "Make report": "Crear reporte", "Say what went wrong first.": "Primero di qué salió mal.", "Couldn't make the report.": "No se pudo crear el reporte.",
     "Scan this with your phone. GitHub opens with the report filled in; check it and send it.": "Escanéalo con tu teléfono. GitHub se abre con el reporte ya escrito; revísalo y envíalo.",
     "A copy is saved on this tablet.": "Se guardó una copia en esta tableta.",
-    "The weather card stayed blank after the tablet woke up.": "La tarjeta del clima se quedó en blanco al despertar la tableta.", "Got it!": "¡Entendido!", "Here's what's new.": "Esto es lo nuevo.", "The dashboard is up to date.": "El tablero está al día.",
+    "The weather card stayed blank after the tablet woke up.": "La tarjeta del clima se quedó en blanco al despertar la tableta.", "Got it!": "¡Entendido!", "Here's what's new.": "Esto es lo nuevo.",
     "If GitHub can't be reached, \"Install update\" uses the highest version Family Dashboard zip in this tablet's Downloads folder.": "Si no se puede llegar a GitHub, \"Instalar actualización\" usa el zip de Family Dashboard con la versión más alta en la carpeta Descargas de esta tableta.",
     "Backups": "Respaldos", "Your settings, Family calendar, widgets and on-screen changes are backed up every night. The last three weeks are kept.": "Tus ajustes, el calendario familiar, los widgets y los cambios en pantalla se respaldan cada noche. Se guardan las últimas tres semanas.",
     "Back up now": "Respaldar ahora", "Backing up...": "Respaldando...", "Backed up.": "Respaldado.", "Restore": "Restaurar", "Restart": "Reiniciar",

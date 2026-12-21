@@ -2685,16 +2685,14 @@ def make_bug_report(cfg, body):
 
 
 def whats_new():
-    """The notes for the version that was just installed, until someone taps Got it."""
-    w = read_json(WHATSNEW_FILE, {})
-    if isinstance(w, dict) and str(w.get("version")) == APP_VERSION:
-        return {"version": APP_VERSION, "notes": str(w.get("notes") or "")}
-    return None
+    """True after an update, until someone taps Got it. The notes themselves are in js/notes.js."""
+    w = read_json(WHATSNEW_FILE)
+    return not isinstance(w, dict) or w.get("seen") != APP_VERSION
 
 
 def whats_new_seen():
     try:
-        os.remove(WHATSNEW_FILE)
+        write_json(WHATSNEW_FILE, {"seen": APP_VERSION})
     except OSError:
         pass
 
@@ -2894,16 +2892,6 @@ def apply_update(cfg, force_file=None):
         if b"def settle_update" in files["server.py"]:  # Live 1.4 and older don't know about this file
             write_json(UPDATE_PATH, {"pending": {"version": new_ver, "from": APP_VERSION, "code": code, "data": saved, "starts": 0}})
         _write_code(files)
-    notes = str((man or {}).get("notes") or "").strip()
-    if not notes:
-        with zipfile.ZipFile(io.BytesIO(data)) as z:  # an update from Downloads carries its own notes
-            for n in z.namelist():
-                if n.rsplit("/", 1)[-1] == "WHATSNEW.txt":
-                    notes = z.read(n).decode("utf-8", "replace").strip()
-    try:
-        write_json(WHATSNEW_FILE, {"version": new_ver, "notes": notes[:3000]})
-    except OSError:
-        pass
     _log("Updated to version %s" % new_ver)
     schedule_restart()
     return {"ok": True, "version": new_ver}
@@ -3565,6 +3553,8 @@ def main():
         time.sleep(30)  # the restart is on its way
         return
     cfg = check_settings_file()
+    if not cfg.get("setup_complete"):
+        whats_new_seen()  # nothing is new on a new tablet
     apply_timezone(cfg)
     port = int(cfg.get("port", 8765))
     server = ThreadingHTTPServer((cfg.get("host", "127.0.0.1"), port), Handler)
