@@ -3,7 +3,7 @@
 Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
 
 ## 1.4.2 (Dev, Dec 27, 2026)
-- The What's new popup now shows after every update, however it was installed: from Settings, overnight, or by hand from a zip. Each build carries its own patch notes.
+- The What's new popup now shows after every update, however it was installed: from Settings, overnight, or by hand from a zip. Each build carries its own patch notes. A brand-new tablet no longer gets it.
 - Right after an update or restart, the dashboard and Settings wait for the program to answer. They used to show a sample family instead, which looked like your own people and events were gone.
 - Your data is safer: a damaged file is replaced with your newest backup instead of starting empty, unzipping a new version over the app folder keeps your settings, and every update makes a backup first. The health light says when a backup was used.
 - Updates are tried out before they are installed. If a new version still won't stay running, the dashboard goes back to the version before by itself and doesn't install that one overnight again.
@@ -14,6 +14,7 @@ Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` 
 - The screen opens right away when the internet is down.
 - Other websites open in the same browser can't read or change the dashboard.
 - Overnight and Downloads installs skip the retired 1.5 build.
+- The dashboard loads less when it opens: the sample family and the code for problem reports only load when they're needed.
 - (Overlap warnings and the small updates: added by the Sunday build.)
 
 ## 1.4.1 (Dev, Dec 20, 2026)

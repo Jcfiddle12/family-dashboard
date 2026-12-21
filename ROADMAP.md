@@ -6,7 +6,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
 | 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | In progress on next (popup fix and the bug fixes below done; overlap warnings and the 7 small updates to build) |
-| 1.4.3 | Sun Jan 3 | Text size, evening dimming, morning briefing (optional) + birthdays and anniversaries | Planned |
+| 1.4.3 | Sun Jan 3 | Text size, evening dimming, morning briefing (optional) + birthdays and anniversaries + the rest of the tests in the repo | Planned |
 | 2.0 | Sun Jan 10 | v2.0: Widget modules + resize by dragging sides and corners (resizing steps 1 and 2) | Planned |
 | 2.0.1 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
 | 2.0.2 | Sun Jan 24 | Lights groundwork: one light system layer, "Which lights do you have?" in Settings, LIFX + lights follow night mode | Planned |
@@ -19,7 +19,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | 3.5 | Sun Mar 14 | Two-way editing of Google and iCloud events | Planned |
 | 3.5.1 | Sun Mar 21 | Fixes only (no new features) | Planned |
 | 3.5.2 | Sun Mar 28 | Fixes only (no new features) | Planned |
-| 3.6 | Sun Apr 4 | Tests in the repo + split the server into modules | Planned |
+| 3.6 | Sun Apr 4 | Split the server into modules | Planned |
 | 3.7 | Sun Apr 11 | Settings PIN + set up from your phone | Planned |
 | 3.8 | Sun Apr 18 | Leave-by times + person view | Planned |
 | 3.9 | Sun Apr 25 | Light scenes tied to events (opt-in) + accessibility | Planned |
@@ -56,6 +56,7 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 
 - **Bug fixes from the Dec 21 review (done):** repeating events and time zones, damaged or replaced data files, backups, email checks, a test run before each install with a way back, startup without the sample family, other websites kept out, the build's channel stamped by make_release.py. Tests for all of it are in `tests/` (`python3 -m unittest discover tests` and `node tests/test_browser.js`); run them before every release.
 - **What's new popup fix (done):** each build carries its patch notes in js/notes.js, so the popup shows once after any install.
+- **Simplifications from the Dec 21 review (done):** one What's new system instead of two; the sample data moved from js/data.js to js/demo.js, which loads only on the sample page (a new call in js/data.js needs a sample answer there); the QR code library loads with the first problem report; unused code removed; make_release.py puts only the files in its FILES list in the zip, so a new kind of file has to be added there.
 
 Small updates approved by JC on Dec 20, 2026 (all still to build):
 - **Undo for All off:** the toast after All off gets an Undo. Undo puts back exactly the lights that were on, at their brightness and color, using a snapshot taken just before All off.
@@ -77,6 +78,10 @@ Small updates approved by JC on Dec 20, 2026 (all still to build):
 - **Text size:** a slider in Settings, Screen (smaller to larger) that scales the whole dashboard; layout stays tidy at every step.
 - **Evening dimming:** instead of switching straight to night mode, the screen eases down over the hour before night mode starts. Settings, Screen has an on/off switch.
 - Done when: the slider changes text size live on the tablet, and the screen dims smoothly from 9:30 PM to 10:30 PM with the default night hours.
+
+**Tests in the repo, part of 1.4.3** (moved up from 3.6 so they're in place before the 2.0 widget work):
+- The server and browser tests are already in `tests/` (since 1.4.2). Still to do: any other check run before each build (Spanish, update path, settings carried over) moves there too, one command runs them all, and every Sunday build runs it. Old tests that used real names or out-of-date sample data are fixed.
+- Done when: one command runs every check, and it passes on the 1.4.3 build.
 
 **Birthdays and anniversaries, part of 1.4.3:**
 - A list in Settings (name, date, birthday or anniversary, year optional). Each shows on its day in the calendar with a cake or ring emoji, and the countdown widget can count down to the next one. Ages and years together show when a year was given ("Sam turns 30", "5 years").
@@ -151,10 +156,10 @@ Decided by JC on Dec 20, 2026. Only these features: leave-by times, light scenes
 - No new features. Fix every open GitHub issue and anything found while testing the 3.x builds at home.
 - Done when: no open issue about a 3.x build is left, or each remaining one has a note on why it waits.
 
-### 3.6: Tests in the repo + split the server into modules
-- **Tests in the repo:** the checks run before each build (server tests, browser tests, Spanish, update path, settings carried over) live in a tests folder, run with one command, and every Sunday build runs them. Old tests that used real names or out-of-date sample data are fixed.
+### 3.6: Split the server into modules
 - **Server split into modules:** server.py becomes one small starting file plus one file per area (calendars, email, weather and flights, lights with one file per light system, updates and backups, the web handler). Nothing changes on screen. The updater file list (from 1.4.2) installs the new files.
-- Done when: the tests pass before and after the split with identical results, and a tablet on the previous build updates to the split one with every setting intact.
+- **Tablets still on 1.4 or 1.4.1:** their updater doesn't know the file list, so from the new build they get server.py and none of the new files. server.py must still start on its own, download the missing files, and restart.
+- Done when: the tests pass before and after the split with identical results, and tablets on 1.4, 1.4.1 and the previous build each update to the split one with every setting intact.
 
 ### 3.7: Settings PIN + set up from your phone
 - **Settings PIN:** optional; when set, Settings (and anything that changes setup) asks for it on the tablet. Forgetting it is recoverable from the tablet itself (instructions in the README).
