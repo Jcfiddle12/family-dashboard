@@ -377,11 +377,32 @@ class Release(Case):
             self.assertEqual(man["sha256"], hashlib.sha256(open(path, "rb").read()).hexdigest())
             with zipfile.ZipFile(path) as z:
                 self.assertIn('\nBUILD_CHANNEL = "%s"' % branch, z.read("Family Dashboard/server.py").decode("utf-8"))
-                self.assertFalse([n for n in z.namelist() if "/tests/" in n])
                 self.assertFalse(json.loads(z.read("Family Dashboard/config.json").decode("utf-8")).get("setup_complete"))
         self.assertTrue(self.s.is_dev_build())
         self.s.BUILD_CHANNEL = "live"
         self.assertFalse(self.s.is_dev_build())
+
+    def test_only_listed_files_go_in_the_zip(self):
+        repo = build(os.path.join(self.dir, "repo"), VERSION)
+        private = ["family_calendar.json", "board.json", "notes.txt", "js/old.js.bak", "backups/data.zip", "photos/a.jpg", ".env"]
+        for f in private:
+            os.makedirs(os.path.dirname(os.path.join(repo, *f.split("/"))), exist_ok=True)
+            put(repo, f, "private")
+        out = subprocess.run([sys.executable, "make_release.py", ".", "dev"], cwd=repo, check=True, capture_output=True, text=True).stdout
+        with zipfile.ZipFile(os.path.join(repo, "builds", "Family-Dashboard-%s.zip" % VERSION)) as z:
+            names = [n.split("/", 1)[1] for n in z.namelist()]
+        self.assertEqual([n for n in names if not re.fullmatch(r"(js|css)/[a-z0-9-]+\.(js|css)", n)],
+                         ["server.py", "index.html", "setup.html", "config.json", "README.txt", "install-android.sh", "install-pi.sh", "Start Dashboard.bat"])
+        self.assertEqual(sorted(n for n in names if n.startswith("js/")), sorted("js/" + f for f in os.listdir(os.path.join(REPO, "js"))))
+        self.assertIn("photos", out)  # says what it left out
+        self.assertNotIn("manifest.json", out)
+
+    def test_a_familys_own_settings_are_never_released(self):
+        repo = build(os.path.join(self.dir, "repo"), VERSION)
+        put(repo, "config.json", json.dumps(SETUP))
+        done = subprocess.run([sys.executable, "make_release.py", ".", "dev"], cwd=repo, capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("config.json", done.stderr)
 
 
 class WhatsNew(Case):
