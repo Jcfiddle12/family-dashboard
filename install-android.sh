@@ -36,11 +36,13 @@ fi
 
 # The kiosk browser opens the page, so the server shouldn't try to.
 python - "$DEST/config.json" <<'PY'
-import json, sys
+import json, os, sys
 p = sys.argv[1]
 c = json.load(open(p))
 c["open_browser"] = False
-json.dump(c, open(p, "w"), indent=2)
+with open(p + ".tmp", "w") as f:
+    json.dump(c, f, indent=2)
+os.replace(p + ".tmp", p)
 PY
 
 # Runner: starts the server and starts it again if it ever stops

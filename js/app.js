@@ -169,9 +169,9 @@ setInterval(function(){
 },20000);
 
 // If the dashboard program stops answering, say so, and reload once it's back
-var downSince=0;
+var downSince=0,booted=false;
 setInterval(function(){
-  if(DEMO)return;
+  if(DEMO||!booted)return;
   fetch("/api/config",{cache:"no-store"}).then(function(r){
     if(!r.ok)throw 0;
     if(downSince){location.reload()}
@@ -213,8 +213,15 @@ function start(){
   if(TESTBED&&window.parent!==window)window.parent.postMessage({type:"ready"},"*");
 }
 window.__fd={cfg:function(){return cfg},touch:function(t){lastTouch=t}}; // used by tests
-if(DEMO)start();
-else api.config().then(function(c){if(c.setup_complete===false){location.replace("/setup");return}cfg=Object.assign(cfg,c);start()}).catch(function(){DEMO=true;start()});
+// Never falls back to the sample family: right after an update or restart the program needs a few
+// seconds to answer, and someone else's names and events would look like yours were gone.
+function boot(){
+  api.config().then(function(c){
+    if(c.setup_complete===false){location.replace("/setup");return}
+    cfg=Object.assign(cfg,c);booted=true;$("reconnect").hidden=true;start();
+  },function(){I18N.apply(loadPref("fd_lang","en"));$("reconnect").hidden=false;setTimeout(boot,3000)});
+}
+if(DEMO)start();else boot();
 
 
 /* ---------- what's new, shown once after an update installs ---------- */

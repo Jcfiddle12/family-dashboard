@@ -9,10 +9,12 @@ Standard library only. Run:  python server.py
 Then open http://localhost:8765 (it opens automatically by default).
 """
 
+import copy
 import json
 import math
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -21,7 +23,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 try:
@@ -31,13 +33,14 @@ except ImportError:  # very old Python
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
+CONFIG_COPY = os.path.join(HERE, "config.backup.json")  # always the same as config.json, in case that one is lost
 APP_VERSION = "1.4.2"
+BUILD_CHANNEL = "dev"  # "dev" or "live"; make_release.py sets it for the branch it builds
 USER_AGENT = "FamilyDashboard/%s (personal home display)" % APP_VERSION
 
 
 def load_config():
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
+    return read_data(CONFIG_PATH)
 
 
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -59,9 +62,95 @@ def write_json(path, data, indent=1):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=indent)
         f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())  # on the disk before it takes the old file's place
     os.replace(tmp, path)
 
 
+# What the family typed in. A damaged file is never treated as an empty one: the next save would
+# write over everything. It is set aside and the newest good backup takes its place.
+DATA_LABELS = {"config.json": "Settings", "family_calendar.json": "Family calendar",
+               "overrides.json": "Colors and hidden events", "board.json": "Widgets"}
+_recover_lock = threading.Lock()
+
+
+def _read_dict(path):
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("not a data file")
+    return data
+
+
+def read_data(path):
+    """Reads one of the DATA_LABELS files. A missing one is empty. If the disk can't be read right
+    now this raises, so nothing gets saved over a file that may be fine."""
+    try:
+        return _read_dict(path)
+    except FileNotFoundError:
+        return recover_data(path) if path == CONFIG_PATH else {}
+    except ValueError:
+        return recover_data(path)
+
+
+def good_copy(name, wanted=lambda data: True):
+    """The newest backup of a data file that still reads: (data, when it was saved) or (None, None)."""
+    import zipfile
+    copies = [os.path.join(BACKUP_DIR, b["name"]) for b in list_backups()]
+    if name == "config.json":
+        copies.append(CONFIG_COPY)
+    for p in sorted((c for c in copies if os.path.exists(c)), key=os.path.getmtime, reverse=True):
+        try:
+            if p == CONFIG_COPY:
+                data = _read_dict(p)
+            else:
+                with zipfile.ZipFile(p) as z:
+                    data = json.loads(z.read(name).decode("utf-8"))
+            if isinstance(data, dict) and wanted(data):
+                return data, datetime.fromtimestamp(os.path.getmtime(p))
+        except (OSError, ValueError, KeyError, zipfile.BadZipFile):
+            continue
+    return None, None
+
+
+def recover_data(path):
+    name = os.path.basename(path)
+    with _recover_lock:
+        missing = not os.path.exists(path)
+        try:
+            return _read_dict(path)  # another request already put it right
+        except (FileNotFoundError, ValueError):
+            pass
+        if not missing:
+            aside = "%s.damaged-%s.json" % (path[:-5], datetime.now().strftime("%Y%m%d-%H%M%S"))
+            shutil.copyfile(path, aside)
+        data, saved = good_copy(name)
+        write_json(path, data or {}, indent=2)
+        label = DATA_LABELS[name]
+        if data is not None:
+            health_set("data:" + name, label + " restored from a backup", "Backup from " + saved.strftime("%Y-%m-%d %H:%M"), "data")
+            _log("%s couldn't be read, so the backup from %s was put back" % (name, saved.strftime("%Y-%m-%d %H:%M")))
+        elif not missing:
+            health_set("data:" + name, label + " file was damaged", "", "data-lost")
+            _log("%s couldn't be read and there was no backup to use" % name)
+        return data or {}
+
+
+def check_settings_file():
+    """Unzipping a new version over the app folder puts a blank config.json over the family's own.
+    At startup, blank settings are replaced with the family's last good ones."""
+    cfg = load_config()
+    if cfg.get("setup_complete"):
+        if not os.path.exists(CONFIG_COPY) or read_json(CONFIG_COPY) != cfg:
+            write_json(CONFIG_COPY, cfg, indent=2)
+        return cfg
+    data, saved = good_copy("config.json", lambda c: c.get("setup_complete"))
+    if data is None:
+        return cfg
+    write_json(CONFIG_PATH, data, indent=2)
+    health_set("data:config.json", "Settings restored from a backup", "Backup from " + saved.strftime("%Y-%m-%d %H:%M"), "data")
+    _log("Settings were blank, so the ones from %s were put back" % saved.strftime("%Y-%m-%d %H:%M"))
+    return data
 
 
 def http_get(url, timeout=10, data=None, fresh=False):
@@ -79,13 +168,112 @@ def http_get(url, timeout=10, data=None, fresh=False):
 # Calendar (ICS) parsing with recurring event support
 # ---------------------------------------------------------------------------
 
+class LocalZone(tzinfo):
+    """This device's own time zone, with its daylight saving changes. datetime.astimezone() only
+    remembers one moment's offset, which moves repeating events by an hour when the clocks change."""
+
+    def _at(self, stamp):
+        try:
+            return time.localtime(stamp)
+        except (OSError, OverflowError, ValueError):  # before 1970 on Windows
+            return None
+
+    def _local(self, dt):
+        try:
+            return self._at(dt.replace(tzinfo=None).timestamp())
+        except (OSError, OverflowError, ValueError):
+            return None
+
+    def utcoffset(self, dt):
+        lt = self._local(dt) if dt is not None else None
+        return timedelta(seconds=lt.tm_gmtoff if lt else -time.timezone)
+
+    def dst(self, dt):
+        lt = self._local(dt) if dt is not None else None
+        return timedelta(hours=1) if lt and lt.tm_isdst > 0 else timedelta(0)
+
+    def tzname(self, dt):
+        lt = self._local(dt) if dt is not None else None
+        return lt.tm_zone if lt else time.tzname[0]
+
+    def fromutc(self, dt):
+        lt = self._at((dt.replace(tzinfo=None) - datetime(1970, 1, 1)).total_seconds())
+        offset = timedelta(seconds=lt.tm_gmtoff if lt else -time.timezone)
+        out = dt + offset
+        return out if out.utcoffset() == offset else out.replace(fold=1)
+
+
+LOCAL = LocalZone()
+
+# Outlook names time zones the Windows way. From Unicode CLDR, windowsZones.xml.
+WINDOWS_ZONES = {
+    "AUS Central Standard Time": "Australia/Darwin", "AUS Eastern Standard Time": "Australia/Sydney", "Afghanistan Standard Time": "Asia/Kabul",
+    "Alaskan Standard Time": "America/Anchorage", "Alberta Standard Time": "America/Edmonton", "Aleutian Standard Time": "America/Adak",
+    "Altai Standard Time": "Asia/Barnaul", "Arab Standard Time": "Asia/Riyadh", "Arabian Standard Time": "Asia/Dubai",
+    "Arabic Standard Time": "Asia/Baghdad", "Argentina Standard Time": "America/Argentina/Buenos_Aires",
+    "Astrakhan Standard Time": "Europe/Astrakhan", "Atlantic Standard Time": "America/Halifax", "Aus Central W. Standard Time": "Australia/Eucla",
+    "Azerbaijan Standard Time": "Asia/Baku", "Azores Standard Time": "Atlantic/Azores", "Bahia Standard Time": "America/Bahia",
+    "Bangladesh Standard Time": "Asia/Dhaka", "Belarus Standard Time": "Europe/Minsk", "Bougainville Standard Time": "Pacific/Bougainville",
+    "British Columbia Standard Time": "America/Vancouver", "Canada Central Standard Time": "America/Regina",
+    "Cape Verde Standard Time": "Atlantic/Cape_Verde", "Caucasus Standard Time": "Asia/Yerevan", "Cen. Australia Standard Time": "Australia/Adelaide",
+    "Central America Standard Time": "America/Guatemala", "Central Asia Standard Time": "Asia/Bishkek",
+    "Central Brazilian Standard Time": "America/Cuiaba", "Central Europe Standard Time": "Europe/Budapest",
+    "Central European Standard Time": "Europe/Warsaw", "Central Pacific Standard Time": "Pacific/Guadalcanal",
+    "Central Standard Time": "America/Chicago", "Central Standard Time (Mexico)": "America/Mexico_City",
+    "Chatham Islands Standard Time": "Pacific/Chatham", "China Standard Time": "Asia/Shanghai", "Cuba Standard Time": "America/Havana",
+    "Dateline Standard Time": "Etc/GMT+12", "E. Africa Standard Time": "Africa/Nairobi", "E. Australia Standard Time": "Australia/Brisbane",
+    "E. Europe Standard Time": "Europe/Chisinau", "E. South America Standard Time": "America/Sao_Paulo",
+    "Easter Island Standard Time": "Pacific/Easter", "Eastern Standard Time": "America/New_York", "Eastern Standard Time (Mexico)": "America/Cancun",
+    "Egypt Standard Time": "Africa/Cairo", "Ekaterinburg Standard Time": "Asia/Yekaterinburg", "FLE Standard Time": "Europe/Helsinki",
+    "Fiji Standard Time": "Pacific/Fiji", "GMT Standard Time": "Europe/London", "GTB Standard Time": "Europe/Bucharest",
+    "Georgian Standard Time": "Asia/Tbilisi", "Greenland Standard Time": "America/Nuuk", "Greenwich Standard Time": "Atlantic/Reykjavik",
+    "Haiti Standard Time": "America/Port-au-Prince", "Hawaiian Standard Time": "Pacific/Honolulu", "India Standard Time": "Asia/Kolkata",
+    "Iran Standard Time": "Asia/Tehran", "Israel Standard Time": "Asia/Jerusalem", "Jordan Standard Time": "Asia/Amman",
+    "Kaliningrad Standard Time": "Europe/Kaliningrad", "Korea Standard Time": "Asia/Seoul", "Libya Standard Time": "Africa/Tripoli",
+    "Line Islands Standard Time": "Pacific/Kiritimati", "Lord Howe Standard Time": "Australia/Lord_Howe", "Magadan Standard Time": "Asia/Magadan",
+    "Magallanes Standard Time": "America/Punta_Arenas", "Manitoba Standard Time": "America/Winnipeg", "Marquesas Standard Time": "Pacific/Marquesas",
+    "Mauritius Standard Time": "Indian/Mauritius", "Middle East Standard Time": "Asia/Beirut", "Montevideo Standard Time": "America/Montevideo",
+    "Morocco Standard Time": "Africa/Casablanca", "Mountain Standard Time": "America/Denver", "Mountain Standard Time (Mexico)": "America/Mazatlan",
+    "Myanmar Standard Time": "Asia/Yangon", "N. Central Asia Standard Time": "Asia/Novosibirsk", "Namibia Standard Time": "Africa/Windhoek",
+    "Nepal Standard Time": "Asia/Kathmandu", "New Zealand Standard Time": "Pacific/Auckland", "Newfoundland Standard Time": "America/St_Johns",
+    "Norfolk Standard Time": "Pacific/Norfolk", "North Asia East Standard Time": "Asia/Irkutsk", "North Asia Standard Time": "Asia/Krasnoyarsk",
+    "North Korea Standard Time": "Asia/Pyongyang", "Omsk Standard Time": "Asia/Omsk", "Pacific SA Standard Time": "America/Santiago",
+    "Pacific Standard Time": "America/Los_Angeles", "Pacific Standard Time (Mexico)": "America/Tijuana", "Pakistan Standard Time": "Asia/Karachi",
+    "Paraguay Standard Time": "America/Asuncion", "Qyzylorda Standard Time": "Asia/Qyzylorda", "Romance Standard Time": "Europe/Paris",
+    "Russia Time Zone 10": "Asia/Srednekolymsk", "Russia Time Zone 11": "Asia/Kamchatka", "Russia Time Zone 3": "Europe/Samara",
+    "Russian Standard Time": "Europe/Moscow", "SA Eastern Standard Time": "America/Cayenne", "SA Pacific Standard Time": "America/Bogota",
+    "SA Western Standard Time": "America/La_Paz", "SE Asia Standard Time": "Asia/Bangkok", "Saint Pierre Standard Time": "America/Miquelon",
+    "Sakhalin Standard Time": "Asia/Sakhalin", "Samoa Standard Time": "Pacific/Apia", "Sao Tome Standard Time": "Africa/Sao_Tome",
+    "Saratov Standard Time": "Europe/Saratov", "Singapore Standard Time": "Asia/Singapore", "South Africa Standard Time": "Africa/Johannesburg",
+    "South Sudan Standard Time": "Africa/Juba", "Sri Lanka Standard Time": "Asia/Colombo", "Sudan Standard Time": "Africa/Khartoum",
+    "Syria Standard Time": "Asia/Damascus", "Taipei Standard Time": "Asia/Taipei", "Tasmania Standard Time": "Australia/Hobart",
+    "Tocantins Standard Time": "America/Araguaina", "Tokyo Standard Time": "Asia/Tokyo", "Tomsk Standard Time": "Asia/Tomsk",
+    "Tonga Standard Time": "Pacific/Tongatapu", "Transbaikal Standard Time": "Asia/Chita", "Turkey Standard Time": "Europe/Istanbul",
+    "Turks And Caicos Standard Time": "America/Grand_Turk", "US Eastern Standard Time": "America/Indiana/Indianapolis",
+    "US Mountain Standard Time": "America/Phoenix", "UTC+12": "Etc/GMT-12", "UTC+13": "Etc/GMT-13", "UTC-02": "Etc/GMT+2", "UTC-08": "Etc/GMT+8",
+    "UTC-09": "Etc/GMT+9", "UTC-11": "Etc/GMT+11", "Ulaanbaatar Standard Time": "Asia/Ulaanbaatar", "Venezuela Standard Time": "America/Caracas",
+    "Vladivostok Standard Time": "Asia/Vladivostok", "Volgograd Standard Time": "Europe/Volgograd", "W. Australia Standard Time": "Australia/Perth",
+    "W. Central Africa Standard Time": "Africa/Lagos", "W. Europe Standard Time": "Europe/Berlin", "W. Mongolia Standard Time": "Asia/Hovd",
+    "West Asia Standard Time": "Asia/Tashkent", "West Bank Standard Time": "Asia/Hebron", "West Pacific Standard Time": "Pacific/Port_Moresby",
+    "Yakutsk Standard Time": "Asia/Yakutsk", "Yukon Standard Time": "America/Whitehorse",
+}
+
+
 def _get_tz(name):
+    name = (name or "").strip().strip('"')
+    if name.upper() in ("UTC", "ETC/UTC", "GMT", "Z"):
+        return timezone.utc
     if not name or ZoneInfo is None:
         return None
-    try:
-        return ZoneInfo(name.strip('"'))
-    except Exception:
-        return None
+    # some calendar programs put a path in front, like /example.org/20260101/America/Chicago
+    tail = re.search(r"([A-Za-z_]+(?:/[A-Za-z_\-]+){1,2})$", name) if name.startswith("/") else None
+    for zone in (WINDOWS_ZONES.get(name), name, tail and "/".join(tail.group(1).split("/")[-2:])):
+        try:
+            if zone:
+                return ZoneInfo(zone)
+        except Exception:
+            continue
+    return None
 
 
 def parse_ics_datetime(value, params):
@@ -100,8 +288,8 @@ def parse_ics_datetime(value, params):
     tz = _get_tz(params.get("TZID"))
     if tz is not None:
         return dt.replace(tzinfo=tz), False
-    # Unknown time zone: treat as this computer's local time
-    return dt.astimezone(), False
+    # Unknown time zone: treat as this device's local time
+    return dt.replace(tzinfo=LOCAL), False
 
 
 def parse_duration(value):
@@ -191,28 +379,38 @@ def parse_ics(text):
 WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 
 
-def _nth_weekdays_in_month(year, month, byday):
-    """byday like ['2MO', '-1FR', 'TU'] -> list of day numbers in that month."""
-    days_in_month = (date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)).day
-    result = []
+def _weekdays_between(first, last, byday):
+    """byday like ['2MO', '-1FR', 'TU'] -> set of dates from first through last (a month or a year)."""
+    out = set()
     for item in byday:
         m = re.fullmatch(r"([+-]?\d+)?(MO|TU|WE|TH|FR|SA|SU)", item)
         if not m:
             continue
-        n = int(m.group(1)) if m.group(1) else 0
-        wd = WEEKDAYS.index(m.group(2))
-        matches = [d for d in range(1, days_in_month + 1) if date(year, month, d).weekday() == wd]
+        n = int(m.group(1) or 0)
+        day = first + timedelta(days=(WEEKDAYS.index(m.group(2)) - first.weekday()) % 7)
+        matches = [day + timedelta(weeks=i) for i in range((last - day).days // 7 + 1)]
         if n == 0:
-            result.extend(matches)
-        elif -len(matches) <= n <= len(matches) and n != 0:
-            result.append(matches[n - 1] if n > 0 else matches[n])
-    return sorted(set(result))
+            out.update(matches)
+        elif abs(n) <= len(matches):
+            out.add(matches[n - 1] if n > 0 else matches[n])
+    return out
+
+
+def _month_end(y, m):
+    return date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
 
 
 def expand_rrule(start, rule, window_end):
     """Yields occurrence starts (same type as start) from start through window_end."""
-    parts = dict(p.split("=", 1) for p in rule.split(";") if "=" in p)
+    parts = {k.strip().upper(): v.strip().upper() for k, v in (p.split("=", 1) for p in rule.split(";") if "=" in p)}
+
+    def numbers(name):
+        return [int(x) for x in parts[name].split(",")] if parts.get(name) else []
+
     freq = parts.get("FREQ", "")
+    if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY"):
+        yield start
+        return
     interval = max(1, int(parts.get("INTERVAL", "1")))
     count = int(parts["COUNT"]) if "COUNT" in parts else None
     until = None
@@ -221,9 +419,11 @@ def expand_rrule(start, rule, window_end):
             until, _ = parse_ics_datetime(parts["UNTIL"], {})
         except ValueError:
             until = None
-    byday = parts["BYDAY"].split(",") if "BYDAY" in parts else []
-    bymonthday = [int(x) for x in parts["BYMONTHDAY"].split(",")] if "BYMONTHDAY" in parts else []
-    bymonth = [int(x) for x in parts["BYMONTH"].split(",")] if "BYMONTH" in parts else []
+    byday = parts["BYDAY"].split(",") if parts.get("BYDAY") else []
+    bymonthday, bymonth = numbers("BYMONTHDAY"), numbers("BYMONTH")
+    byyearday, bysetpos = numbers("BYYEARDAY"), numbers("BYSETPOS")
+    weekdays = {WEEKDAYS.index(d) for d in (re.sub(r"[+-]?\d+", "", b) for b in byday) if d in WEEKDAYS}
+    week_start = WEEKDAYS.index(parts["WKST"]) if parts.get("WKST") in WEEKDAYS else 0
 
     is_date = not isinstance(start, datetime)
     start_date = start if is_date else start.date()
@@ -242,46 +442,57 @@ def expand_rrule(start, rule, window_end):
         u = until if isinstance(until, datetime) else datetime.combine(until, datetime.max.time()).replace(tzinfo=start.tzinfo)
         return occ > u
 
-    def period_dates(k):
+    def on_month_day(d):
+        return d.day in bymonthday or d.day - _month_end(d.year, d.month).day - 1 in bymonthday
+
+    def in_month(y, m):
+        last = _month_end(y, m)
+        picked = None
+        if bymonthday:
+            days = {d if d > 0 else last.day + d + 1 for d in bymonthday}
+            picked = {date(y, m, d) for d in days if 1 <= d <= last.day}
+        if byday:
+            by_weekday = _weekdays_between(date(y, m, 1), last, byday)
+            picked = by_weekday if picked is None else picked & by_weekday
+        if picked is None:
+            picked = {date(y, m, start_date.day)} if start_date.day <= last.day else set()
+        return picked
+
+    def period(k):
+        """The k-th day, week, month or year of the rule: (its first day, the dates in it)."""
         if freq == "DAILY":
-            return [start_date + timedelta(days=k * interval)]
+            d = start_date + timedelta(days=k * interval)
+            ok = ((not bymonth or d.month in bymonth) and (not byday or d.weekday() in weekdays)
+                  and (not bymonthday or on_month_day(d)))
+            return d, {d} if ok else set()
         if freq == "WEEKLY":
-            week0 = start_date - timedelta(days=start_date.weekday())
-            week = week0 + timedelta(weeks=k * interval)
-            days = [WEEKDAYS.index(re.sub(r"[+-]?\d+", "", b)) for b in byday] or [start_date.weekday()]
-            return sorted(week + timedelta(days=d) for d in set(days))
-        if freq in ("MONTHLY", "YEARLY"):
-            if freq == "MONTHLY":
-                total = start_date.month - 1 + k * interval
-                months = [(start_date.year + total // 12, total % 12 + 1)]
-            else:
-                y = start_date.year + k * interval
-                months = [(y, m) for m in (bymonth or [start_date.month])]
-            out = []
-            for y, m in months:
-                if byday:
-                    out += [date(y, m, d) for d in _nth_weekdays_in_month(y, m, byday)]
-                else:
-                    dim = (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)).day
-                    for md in (bymonthday or [start_date.day]):
-                        d = md if md > 0 else dim + md + 1
-                        if 1 <= d <= dim:
-                            out.append(date(y, m, d))
-            return sorted(set(out))
-        return []
+            week = start_date - timedelta(days=(start_date.weekday() - week_start) % 7) + timedelta(weeks=k * interval)
+            days = {week + timedelta(days=(w - week_start) % 7) for w in (weekdays or {start_date.weekday()})}
+            return week, {d for d in days if not bymonth or d.month in bymonth}
+        if freq == "MONTHLY":
+            total = start_date.month - 1 + k * interval
+            y, m = start_date.year + total // 12, total % 12 + 1
+            return date(y, m, 1), in_month(y, m) if not bymonth or m in bymonth else set()
+        y = start_date.year + k * interval
+        first, last = date(y, 1, 1), date(y, 12, 31)
+        if byyearday:
+            days = {first + timedelta(days=n - 1) if n > 0 else last + timedelta(days=n + 1) for n in byyearday if n}
+            return first, {d for d in days if d.year == y and (not bymonth or d.month in bymonth)}
+        if byday and not bymonth:
+            return first, {d for d in _weekdays_between(first, last, byday) if not bymonthday or on_month_day(d)}
+        months = bymonth or (range(1, 13) if bymonthday else [start_date.month])
+        return first, set().union(*(in_month(y, m) for m in months))
 
-    if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY"):
-        yield start
-        return
-
-    produced = 0
+    produced, k = 0, 0
     window_end_date = window_end if not isinstance(window_end, datetime) else window_end.date()
-    for k in range(0, 20000):
-        dates = period_dates(k)
-        if not dates:
-            continue
-        if dates[0] > window_end_date + timedelta(days=1):
+    while True:
+        first, dates = period(k)
+        if first > window_end_date + timedelta(days=1):
             return
+        k += 1
+        dates = sorted(dates)
+        if bysetpos:
+            dates = sorted({dates[n - 1] if n > 0 else dates[n] for n in bysetpos if n and abs(n) <= len(dates)})
         for d in dates:
             if d < start_date:
                 continue
@@ -300,66 +511,58 @@ def _key(v):
     return v.strftime("%Y%m%d")
 
 
+_bad_events = set()
+
+
 def events_in_range(raw_events, range_start, range_end, cal_name, color):
     """range_start/range_end are dates. Returns list of dicts for the page."""
     out = []
-    overrides = {}
-    for ev in raw_events:
-        if "RECURRENCE-ID" in ev and "UID" in ev:
-            overrides[(ev["UID"], _key(ev["RECURRENCE-ID"][0]))] = True
-
+    overrides = {(ev["UID"], _key(ev["RECURRENCE-ID"][0])) for ev in raw_events if "RECURRENCE-ID" in ev and "UID" in ev}
     win_start = datetime.combine(range_start, datetime.min.time()).astimezone()
     win_end = datetime.combine(range_end, datetime.min.time()).astimezone()
+
+    def add(ev):
+        start, all_day = ev["DTSTART"]
+        length = None
+        if "DTEND" in ev and isinstance(ev["DTEND"][0], datetime) == isinstance(start, datetime):
+            length = ev["DTEND"][0] - start
+        elif "DURATION" in ev:
+            length = parse_duration(ev["DURATION"])
+        if length is None:
+            length = timedelta(days=1) if all_day else timedelta(0)
+
+        repeats = "RRULE" in ev
+        occurrences = expand_rrule(start, ev["RRULE"], range_end) if repeats and "RECURRENCE-ID" not in ev else [start]
+        skip = {_key(x) for x in ev["exdates"]}
+        for occ in occurrences:
+            k = _key(occ)
+            if k in skip or (repeats and (ev.get("UID"), k) in overrides):
+                continue
+            end = occ + length
+            if all_day:
+                if end <= range_start or occ >= range_end:
+                    continue
+            else:
+                if (end < win_start or occ >= win_end) and not (not length and win_start <= occ < win_end):
+                    continue
+                occ, end = occ.astimezone(), end.astimezone()
+            out.append({
+                "calendar": cal_name, "color": color, "title": ev.get("SUMMARY", "(No title)"), "allDay": bool(all_day),
+                "start": occ.isoformat(), "end": end.isoformat(),
+                "location": ev.get("LOCATION", ""), "description": ev.get("DESCRIPTION", ""), "uid": ev.get("UID", ""),
+                "recurring": repeats,
+            })
 
     for ev in raw_events:
         if ev.get("STATUS", "").upper() == "CANCELLED" or "DTSTART" not in ev:
             continue
-        start, all_day = ev["DTSTART"]
-        if "DTEND" in ev:
-            duration = ev["DTEND"][0] - start
-        elif "DURATION" in ev and parse_duration(ev["DURATION"]) is not None:
-            duration = parse_duration(ev["DURATION"])
-        else:
-            duration = timedelta(days=1) if all_day else timedelta(0)
-
-        if "RRULE" in ev and "RECURRENCE-ID" not in ev:
-            occurrences = expand_rrule(start, ev["RRULE"], range_end)
-        else:
-            occurrences = [start]
-
-        exkeys = {_key(x) for x in ev["exdates"]}
-        for occ in occurrences:
-            k = _key(occ)
-            if k in exkeys:
-                continue
-            if "RRULE" in ev and (ev.get("UID"), k) in overrides:
-                continue
-            end = occ + duration
-            if all_day:
-                if end <= range_start or occ >= range_end:
-                    continue
-                out.append({
-                    "calendar": cal_name, "color": color,
-                    "title": ev.get("SUMMARY", "(No title)"),
-                    "allDay": True,
-                    "start": occ.isoformat(), "end": end.isoformat(),
-                    "location": ev.get("LOCATION", ""), "description": ev.get("DESCRIPTION", ""), "uid": ev.get("UID", ""),
-                    "recurring": "RRULE" in ev,
-                })
-            else:
-                if end < win_start or occ >= win_end:
-                    if not (duration == timedelta(0) and win_start <= occ < win_end):
-                        continue
-                local_start = occ.astimezone()
-                local_end = end.astimezone()
-                out.append({
-                    "calendar": cal_name, "color": color,
-                    "title": ev.get("SUMMARY", "(No title)"),
-                    "allDay": False,
-                    "start": local_start.isoformat(), "end": local_end.isoformat(),
-                    "location": ev.get("LOCATION", ""), "description": ev.get("DESCRIPTION", ""), "uid": ev.get("UID", ""),
-                    "recurring": "RRULE" in ev,
-                })
+        try:
+            add(ev)
+        except Exception as e:  # one event nobody can read shouldn't hide the rest of the calendar
+            seen = (cal_name, ev.get("UID"))
+            if seen not in _bad_events:
+                _bad_events.add(seen)
+                _log("Calendar %s: skipped an event that can't be read (%s)" % (cal_name, e))
     return out
 
 
@@ -657,6 +860,9 @@ HEALTH_HINTS = {
     "hue-auth": "Connect it again in Settings, Lights.",
     "flights": "The free flight feeds are down or busy. It tries again by itself.",
     "updates": "Usually the internet. It tries again by itself.",
+    "data": "The file was damaged or replaced. Changes made after that backup may be missing. Older backups are in Settings, Updates and backups.",
+    "data-lost": "There was no backup to use, so it starts empty. The damaged file is kept next to it on the device.",
+    "rollback": "The new version didn't start properly. It won't install overnight again, but the next version will.",
 }
 
 
@@ -705,6 +911,10 @@ def health_clear_prefix(prefix, keep=()):
 
 def health_list():
     with _health_lock:
+        # news about something already put right shows for two days
+        old = (datetime.now() - timedelta(days=2)).astimezone().isoformat(timespec="seconds")
+        for k in [k for k, p in _health.items() if k.startswith(("data:", "rollback")) and p["since"] < old]:
+            _health.pop(k)
         return sorted(_health.values(), key=lambda p: p["since"])
 
 
@@ -851,9 +1061,7 @@ _family_lock = threading.Lock()
 
 
 def _load_family():
-    data = read_json(FAMILY_PATH, None)
-    if not isinstance(data, dict):
-        data = {}
+    data = read_data(FAMILY_PATH)
     data.setdefault("events", [])
     data.setdefault("inbox_log", [])
     return data
@@ -875,7 +1083,12 @@ def _from_iso(s):
     return dt if dt.tzinfo else dt.astimezone()
 
 
-def add_family_event(title, start, end, all_day, location="", description="", source=None, rrule=None, person="Everyone"):
+def _zone_name(tz):
+    """The name to save for an event's time zone. None means this device's own zone."""
+    return "UTC" if tz is timezone.utc else getattr(tz, "key", None)
+
+
+def add_family_event(title, start, end, all_day, location="", description="", source=None, rrule=None, person="Everyone", zone=None):
     ev = {
         "id": uuid.uuid4().hex[:12],
         "person": person or "Everyone",
@@ -889,6 +1102,8 @@ def add_family_event(title, start, end, all_day, location="", description="", so
     }
     if rrule:
         ev["rrule"] = rrule
+        if zone:
+            ev["zone"] = zone
     with _family_lock:
         data = _load_family()
         data["events"].append(ev)
@@ -991,6 +1206,9 @@ def family_events_in_range(range_start, range_end, name, color):
              "DTSTART": (s, e["allDay"]), "DTEND": (en, e["allDay"])}
         if e.get("rrule"):
             r["RRULE"] = e["rrule"]
+            if not e["allDay"]:  # saved with one moment's offset; repeats need the zone it belongs to
+                tz = _get_tz(e.get("zone")) or LOCAL
+                r["DTSTART"], r["DTEND"] = (s.astimezone(tz), False), (en.astimezone(tz), False)
         raw.append(r)
     out = events_in_range(raw, range_start, range_end, name, color)
     for o in out:
@@ -1003,6 +1221,35 @@ def family_events_in_range(range_start, range_end, name, color):
     return out
 
 
+def _ics_timezone(name, tz, first_year, last_year):
+    """A VTIMEZONE block: each clock change from first_year through last_year."""
+    def offset(t):
+        return t.astimezone(tz).utcoffset()
+
+    def block(kind, at, old, new):
+        def hhmm(d):
+            minutes = int(d.total_seconds() // 60)
+            return "%s%02d%02d" % ("-" if minutes < 0 else "+", abs(minutes) // 60, abs(minutes) % 60)
+        return ["BEGIN:" + kind, "DTSTART:" + at.strftime("%Y%m%dT%H%M%S"), "TZOFFSETFROM:" + hhmm(old),
+                "TZOFFSETTO:" + hhmm(new), "END:" + kind]
+
+    day, end = datetime(first_year, 1, 1, tzinfo=timezone.utc), datetime(last_year + 1, 1, 1, tzinfo=timezone.utc)
+    now = offset(day)
+    out = ["BEGIN:VTIMEZONE", "TZID:" + name] + block("STANDARD", datetime(first_year, 1, 1), now, now)
+    while day < end:
+        after = day + timedelta(days=1)
+        if offset(after) != now:
+            lo, hi = day, after
+            while hi - lo > timedelta(minutes=1):
+                mid = lo + timedelta(minutes=(hi - lo) // timedelta(minutes=2))
+                lo, hi = (mid, hi) if offset(mid) == now else (lo, mid)
+            kind = "DAYLIGHT" if hi.astimezone(tz).dst() else "STANDARD"
+            out += block(kind, (hi + now).replace(tzinfo=None), now, offset(hi))
+            now = offset(hi)
+        day = after
+    return out + ["END:VTIMEZONE"]
+
+
 def family_ics():
     with _family_lock:
         stored = _load_family()["events"]
@@ -1012,15 +1259,38 @@ def family_ics():
     def esc_ics(t):
         return (t or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
 
-    def fmt(v, all_day):
+    # Repeating events name their time zone, so they stay at the same time when the clocks change
+    zones = {}
+
+    def zone_of(e):
+        if e["allDay"] or not e.get("rrule"):
+            return None
+        tz = _get_tz(e.get("zone") or os.environ.get("TZ") or load_config().get("timezone"))
+        if tz is not None and _zone_name(tz) != "UTC":
+            zones.setdefault(_zone_name(tz), (tz, []))[1].append(_from_iso(e["start"]).year)
+            return tz
+        return None
+
+    def fmt(v, all_day, tz):
         d = _from_iso(v)
         if all_day:
             return ";VALUE=DATE:" + d.strftime("%Y%m%d")
+        if tz:
+            return ";TZID=%s:%s" % (_zone_name(tz), d.astimezone(tz).strftime("%Y%m%dT%H%M%S"))
         return ":" + d.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
+    events = []
     for e in stored:
+        try:
+            tz = zone_of(e)
+            events.append((e, fmt(e["start"], e["allDay"], tz), fmt(e["end"], e["allDay"], tz)))
+        except (KeyError, ValueError):
+            continue
+    for name, (tz, years) in sorted(zones.items()):
+        lines += _ics_timezone(name, tz, min(years), datetime.now().year + 5)
+    for e, start, end in events:
         lines += ["BEGIN:VEVENT", f"UID:{e['id']}@family-dashboard", f"DTSTAMP:{now}",
-                  "DTSTART" + fmt(e["start"], e["allDay"]), "DTEND" + fmt(e["end"], e["allDay"]),
+                  "DTSTART" + start, "DTEND" + end,
                   "SUMMARY:" + esc_ics(e["title"])]
         if e.get("location"):
             lines.append("LOCATION:" + esc_ics(e["location"]))
@@ -1301,7 +1571,7 @@ def events_from_ics_text(ics_text, now):
         if "DTSTART" not in ev or ev.get("STATUS", "").upper() == "CANCELLED":
             continue
         start, all_day = ev["DTSTART"]
-        if "DTEND" in ev:
+        if "DTEND" in ev and isinstance(ev["DTEND"][0], datetime) == isinstance(start, datetime):
             end = ev["DTEND"][0]
         elif "DURATION" in ev and parse_duration(ev["DURATION"]):
             end = start + parse_duration(ev["DURATION"])
@@ -1310,7 +1580,7 @@ def events_from_ics_text(ics_text, now):
         out.append({"title": ev.get("SUMMARY", "Untitled"), "allDay": all_day,
                     "start": start if all_day else start.astimezone(), "end": end if all_day else end.astimezone(),
                     "location": ev.get("LOCATION", ""), "description": ev.get("DESCRIPTION", ""),
-                    "rrule": ev.get("RRULE")})
+                    "rrule": ev.get("RRULE"), "zone": None if all_day else _zone_name(start.tzinfo)})
     return out
 
 
@@ -1504,7 +1774,7 @@ def process_email_message(msg, cfg, check_sender=True, notify=True):
     ids = []
     for ev in found[:10]:
         added = add_family_event(ev["title"], ev["start"], ev["end"], ev["allDay"], ev.get("location", ""),
-                                 ev.get("description", ""), rrule=ev.get("rrule"), person=person,
+                                 ev.get("description", ""), rrule=ev.get("rrule"), person=person, zone=ev.get("zone"),
                                  source={"type": "email", "from": sender, "subject": subject, "method": method})
         ids.append(added["id"])
     log_inbox(sender, subject, f"Added {len(ids)} event{'s' if len(ids) != 1 else ''} for {person} ({method})", ids, person,
@@ -1566,11 +1836,19 @@ def inbox_action(item_id, action, body):
     return {"error": "Unknown action."}, 400
 
 
+def imap_connect(host, port=993, timeout=30):
+    """Always with a time limit: a mail server that stopped answering used to stop email checks for good."""
+    try:
+        return imaplib.IMAP4_SSL(host or "imap.gmail.com", int(port or 993), timeout=timeout)
+    except TypeError:  # Python 3.8 and older
+        return imaplib.IMAP4_SSL(host or "imap.gmail.com", int(port or 993))
+
+
 def check_imap(cfg):
     inbox = cfg.get("email_inbox", {})
     if not inbox.get("enabled") or not inbox.get("username") or not inbox.get("app_password"):
         return
-    conn = imaplib.IMAP4_SSL(inbox.get("imap_host", "imap.gmail.com"), int(inbox.get("imap_port", 993)))
+    conn = imap_connect(inbox.get("imap_host"), inbox.get("imap_port"))
     try:
         conn.login(inbox["username"], inbox["app_password"].replace(" ", ""))
         conn.select(inbox.get("folder", "INBOX"))
@@ -1592,27 +1870,32 @@ def check_imap(cfg):
 
 
 def check_drop_folder(cfg):
-    """Any .eml or .txt file saved into the inbox_drop folder is read once, then moved to inbox_drop/done."""
+    """Any .eml or .txt file saved into the inbox_drop folder is read once, then moved to inbox_drop/done
+    (or inbox_drop/failed if it can't be read)."""
     os.makedirs(DROP_DIR, exist_ok=True)
-    done = os.path.join(DROP_DIR, "done")
     for name in sorted(os.listdir(DROP_DIR)):
         path = os.path.join(DROP_DIR, name)
         if not os.path.isfile(path) or not name.lower().endswith((".eml", ".txt")):
             continue
-        with open(path, "rb") as f:
-            raw = f.read()
-        if name.lower().endswith(".txt"):
-            text = raw.decode("utf-8", "replace")
-            first, _, rest = text.partition("\n")
-            msg = email.message.EmailMessage()
-            msg["Subject"] = re.sub(r"^subject:\s*", "", first.strip(), flags=re.I)
-            msg["From"] = "drop-folder@local"
-            msg.set_content(rest)
-        else:
-            msg = email.message_from_bytes(raw, policy=email.policy.default)
-        process_email_message(msg, cfg, check_sender=False)
-        os.makedirs(done, exist_ok=True)
-        os.replace(path, os.path.join(done, f"{int(time.time())}-{name}"))
+        try:
+            with open(path, "rb") as f:
+                raw = f.read()
+            if name.lower().endswith(".txt"):
+                text = raw.decode("utf-8", "replace")
+                first, _, rest = text.partition("\n")
+                msg = email.message.EmailMessage()
+                msg["Subject"] = re.sub(r"^subject:\s*", "", first.strip(), flags=re.I)
+                msg["From"] = "drop-folder@local"
+                msg.set_content(rest)
+            else:
+                msg = email.message_from_bytes(raw, policy=email.policy.default)
+            process_email_message(msg, cfg, check_sender=False)
+            folder = "done"
+        except Exception as e:
+            _log("Couldn't read %s from inbox_drop: %s" % (name, e))
+            folder = "failed"
+        os.makedirs(os.path.join(DROP_DIR, folder), exist_ok=True)
+        os.replace(path, os.path.join(DROP_DIR, folder, f"{int(time.time())}-{name}"))
 
 
 def inbox_worker():
@@ -1620,7 +1903,10 @@ def inbox_worker():
     while True:
         try:
             cfg = load_config()
-            check_drop_folder(cfg)
+            try:
+                check_drop_folder(cfg)
+            except OSError as e:  # the folder itself is the problem; email still gets checked
+                _log("inbox_drop problem: %s" % e)
             every = max(1, float(cfg.get("email_inbox", {}).get("check_every_minutes", 2))) * 60
             if time.time() - last_imap >= every:
                 last_imap = time.time()
@@ -1633,10 +1919,6 @@ def inbox_worker():
         except Exception as e:
             health_set("email", "Email forwarding can't connect", e, "email-net")
             print(f"Inbox check problem: {e}")
-            try:
-                log_inbox("", "", f"Inbox check problem: {e}")
-            except Exception:
-                pass
             last_imap = time.time()
         time.sleep(20)
 
@@ -1664,10 +1946,8 @@ DEFAULT_BOARD = {
 
 def load_board():
     b = copy.deepcopy(DEFAULT_BOARD)
-    data = read_json(BOARD_PATH, {})
-    if isinstance(data, dict):
-        b.update({k: v for k, v in data.items() if k in DEFAULT_BOARD})
-        b["layout"] = [w for w in b.get("layout", []) if w in WIDGETS]
+    b.update({k: v for k, v in read_data(BOARD_PATH).items() if k in DEFAULT_BOARD})
+    b["layout"] = [w for w in b.get("layout", []) if w in WIDGETS]
     return b
 
 
@@ -2109,13 +2389,24 @@ def backup_now(tag=""):
                 if os.path.exists(p):
                     z.write(p, f)
         os.replace(path + ".tmp", path)
-        backups = sorted(b for b in os.listdir(BACKUP_DIR) if b.startswith("backup-") and b.endswith(".zip"))
-        for old in backups[:-21]:
-            try:
-                os.remove(os.path.join(BACKUP_DIR, old))
-            except OSError:
-                pass
+        tidy_backups()
     return name
+
+
+NIGHTLY_RE = re.compile(r"backup-\d{4}-\d\d-\d\d\.zip")
+
+
+def tidy_backups():
+    """Keeps three weeks of nightly backups. The others are counted apart, so they never push those out."""
+    names = sorted(b for b in os.listdir(BACKUP_DIR) if b.endswith(".zip"))
+    nightly = [b for b in names if NIGHTLY_RE.fullmatch(b)]
+    others = [b for b in names if b.startswith("backup-") and b not in nightly]
+    code = sorted((b for b in names if b.startswith("code-")), key=lambda b: b.rsplit("-", 1)[-1])
+    for old in nightly[:-21] + others[:-10] + code[:-5]:
+        try:
+            os.remove(os.path.join(BACKUP_DIR, old))
+        except OSError:
+            pass
 
 
 def list_backups():
@@ -2152,7 +2443,7 @@ def restore_backup(name):
     return {"ok": True}
 
 
-_update_state = {"checked": 0, "available": None, "installing": False}
+_update_state = {"checked": 0, "available": None, "installing": False, "tries": ("", 0)}
 
 
 def daily_update_check(cfg, now):
@@ -2170,12 +2461,16 @@ def daily_update_check(cfg, now):
                 _log("Version %s is available" % _update_state["available"])
         except Exception as e:
             _log("Update check failed: %s" % e)
-    if _update_state["available"] and cfg.get("auto_update") and 3 <= now.hour < 5 and not _update_state["installing"]:
+    night, tries = _update_state["tries"]
+    if night != now.strftime("%Y-%m-%d"):
+        tries = 0
+    if (_update_state["available"] and in_window and not _update_state["installing"] and tries < 3
+            and _update_state["available"] != failed_version()):
         _update_state["installing"] = True
+        _update_state["tries"] = (now.strftime("%Y-%m-%d"), tries + 1)
         try:
             if check_update(cfg).get("downgrade"):
                 raise ValueError("not an update")
-            backup_now("before-update")
             apply_update(cfg)
         except Exception as e:
             _update_state["installing"] = False
@@ -2225,6 +2520,9 @@ def _zip_version(data):
         return m.group(1) if m else "1.0"
 
 
+RETIRED = {"1.5"}  # an early Dev build whose number is higher than the builds that replaced it
+
+
 def _download_candidates():
     import glob
     dirs = [os.path.expanduser("~/storage/downloads"), "/sdcard/Download", "/storage/emulated/0/Download", os.path.expanduser("~/Downloads")]
@@ -2233,15 +2531,17 @@ def _download_candidates():
         for pat in ("Family Dashboard*.zip", "Family.Dashboard*.zip", "Family-Dashboard*.zip", "family-dashboard*.zip"):
             for p in glob.glob(os.path.join(d, pat)):
                 found.append(p)
-    def newest_first(p):
+    ranked = []
+    for p in set(found):
         # several versions can sit in Downloads; the highest version number wins, then the newest file
         try:
             with open(p, "rb") as fh:
-                v = _version_tuple(_zip_version(fh.read()))
+                v = _zip_version(fh.read())
         except Exception:
-            v = (0,)
-        return (v, os.path.getmtime(p))
-    return sorted(set(found), key=newest_first, reverse=True)
+            v = "0"
+        if v not in RETIRED:
+            ranked.append((_version_tuple(v), os.path.getmtime(p), p))
+    return [p for _, _, p in sorted(ranked, reverse=True)]
 
 
 REPO_RAW = "https://raw.githubusercontent.com/Jcfiddle12/family-dashboard"
@@ -2321,8 +2621,7 @@ STARTED_AT = time.time()
 
 
 def is_dev_build():
-    """Dev builds are numbered 1.4.1, 1.4.2 ...; Live builds 1.4, 1.5 ..."""
-    return len(APP_VERSION.split(".")) >= 3
+    return BUILD_CHANNEL == "dev"
 
 
 def _scrub(text, cfg):
@@ -2400,6 +2699,155 @@ def whats_new_seen():
         pass
 
 
+UPDATE_PATH = os.path.join(HERE, "update_state.json")  # an install still being tried out, and the last one that failed
+PAGE_FILE_RE = re.compile(r'(?:src|href)="((?:js|css)/[a-z0-9\-]+\.(?:js|css))"')
+
+
+def failed_version():
+    """The version that was put back because it wouldn't start, if any."""
+    return ((read_json(UPDATE_PATH) or {}).get("failed") or {}).get("version")
+
+
+def _write_code(files):
+    """server.py goes last: until then the old version is still the one that starts."""
+    for rel in sorted(files, key=lambda r: r == "server.py"):
+        dest = os.path.join(HERE, *rel.split("/"))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest + ".new", "wb") as out:
+            out.write(files[rel])
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(dest + ".new", dest)
+
+
+def try_out(files, version, cfg, wait=60):
+    """Starts a new version in a folder of its own, with a copy of the family's data, and opens its
+    pages. Raises ValueError if anything is wrong. The version that's running isn't touched."""
+    import socket
+    import subprocess
+    import tempfile
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    for old in os.listdir(CACHE_DIR):  # left behind if the power went out during a test run
+        if old.startswith("try-") and time.time() - os.path.getmtime(os.path.join(CACHE_DIR, old)) > 3600:
+            shutil.rmtree(os.path.join(CACHE_DIR, old), ignore_errors=True)
+    folder = tempfile.mkdtemp(prefix="try-", dir=CACHE_DIR)
+    proc = log = None
+    try:
+        for rel, content in files.items():
+            dest = os.path.join(folder, *rel.split("/"))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "wb") as out:
+                out.write(content)
+        for name in DATA_FILES:
+            if name != "config.json" and os.path.exists(os.path.join(HERE, name)):
+                shutil.copyfile(os.path.join(HERE, name), os.path.join(folder, name))
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        # no email, lights or calendar links, and nothing gets installed
+        quiet = copy.deepcopy(cfg)
+        quiet.update(host="127.0.0.1", port=port, open_browser=False, auto_update=False, hue={}, setup_complete=True,
+                     email_inbox={"enabled": False}, calendars=[c for c in cfg.get("calendars", []) if c.get("source") == "dashboard"])
+        write_json(os.path.join(folder, "config.json"), quiet, indent=2)
+        log = open(os.path.join(folder, "try.log"), "w+", encoding="utf-8", errors="replace")
+        try:
+            proc = subprocess.Popen([sys.executable, "server.py", "--no-browser"], cwd=folder, stdout=log,
+                                    stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        except OSError as e:
+            _log("Couldn't start a test run of version %s: %s" % (version, e))
+            return
+
+        def fetch(path):
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open("http://127.0.0.1:%d%s" % (port, path), timeout=20) as r:
+                return r.read()
+
+        problem, until = "it didn't answer", time.time() + wait
+        while time.time() < until:
+            if proc.poll() is not None:
+                problem = "it stopped right away"
+                break
+            try:
+                got = json.loads(fetch("/api/config").decode("utf-8"))
+            except (OSError, ValueError):
+                time.sleep(0.5)
+                continue
+            try:
+                if str(got.get("version")) != version:
+                    raise ValueError("it says it's version %s" % got.get("version"))
+                today = date.today()
+                for path in ("/api/board", "/api/overrides", "/api/events?start=%s&end=%s" % (today, today + timedelta(days=31))):
+                    json.loads(fetch(path).decode("utf-8"))
+                pages = fetch("/") + fetch("/setup.html")
+                for rel in sorted(set(PAGE_FILE_RE.findall(pages.decode("utf-8")))):
+                    fetch("/" + rel)
+                return
+            except (OSError, ValueError) as e:
+                problem = str(e)
+                break
+        log.flush()
+        log.seek(0)
+        last = [line.strip() for line in log.read().splitlines() if line.strip()][-1:]
+        _log("Version %s failed its test run: %s. %s" % (version, problem, " ".join(last)))
+        raise ValueError("The update didn't work in a test run, so it wasn't installed. Your current version is untouched.")
+    finally:
+        if proc and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        if log:
+            log.close()
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def roll_back(pending):
+    """Puts back the version and settings from before an update that wouldn't stay running, and restarts."""
+    import zipfile
+    _log("Version %s didn't stay running. Putting version %s back." % (pending["version"], pending["from"]))
+    with zipfile.ZipFile(os.path.join(BACKUP_DIR, pending["code"])) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+    with zipfile.ZipFile(os.path.join(BACKUP_DIR, pending["data"])) as z:
+        # not the Family calendar: an emailed event may have arrived since
+        data = {n: z.read(n) for n in z.namelist() if n in ("config.json", "overrides.json", "board.json")}
+    for name, content in data.items():
+        write_json(os.path.join(HERE, name), json.loads(content.decode("utf-8")), indent=2)
+    write_json(UPDATE_PATH, {"failed": {"version": pending["version"], "from": pending["from"], "time": time.time()}})
+    _write_code(files)
+    schedule_restart(0)
+
+
+def settle_update():
+    """Runs first at every start. Counts how often a new version has started without lasting a minute,
+    and goes back to the old one after three. Returns True when it is going back."""
+    state = read_json(UPDATE_PATH) or {}
+    failed, pending = state.get("failed") or {}, state.get("pending")
+    if failed.get("from") == APP_VERSION and time.time() - failed.get("time", 0) < 2 * 86400:
+        health_set("rollback", "Version %s didn't start, so version %s was put back" % (failed["version"], failed["from"]))
+    if not pending:
+        return False
+    try:
+        if pending["version"] != APP_VERSION:
+            if pending["from"] == APP_VERSION:  # the power went out halfway through copying files
+                import zipfile
+                with zipfile.ZipFile(os.path.join(BACKUP_DIR, pending["code"])) as z:
+                    _write_code({n: z.read(n) for n in z.namelist()})
+                _log("The update to %s was interrupted, so version %s was put back" % (pending["version"], APP_VERSION))
+            write_json(UPDATE_PATH, {})
+            return False
+        if pending["starts"] >= 3:
+            roll_back(pending)
+            return True
+        pending["starts"] += 1
+        write_json(UPDATE_PATH, {"pending": pending})
+    except Exception as e:  # never let this stop the dashboard from starting
+        _log("Couldn't go back to the version before: %s" % e)
+        write_json(UPDATE_PATH, {})
+        return False
+    settled = threading.Timer(60, lambda: write_json(UPDATE_PATH, {}))
+    settled.daemon = True
+    settled.start()
+    return False
+
+
 def apply_update(cfg, force_file=None):
     import zipfile, io, hashlib
     info, man = _find_update(cfg)
@@ -2435,20 +2883,17 @@ def apply_update(cfg, force_file=None):
         compile(files["server.py"].decode("utf-8"), "server.py", "exec")  # refuse code that won't start
     except SyntaxError:
         raise ValueError("The update has an error in it, so it wasn't installed. Your current version is untouched.")
+    new_ver = _zip_version(data)
+    try_out(files, new_ver, cfg)
+    saved = backup_now("before-update")
     with _maint_lock:
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        keep = os.path.join(BACKUP_DIR, "code-%s-%s.zip" % (APP_VERSION, datetime.now().strftime("%Y%m%d%H%M%S")))
-        with zipfile.ZipFile(keep, "w", zipfile.ZIP_DEFLATED) as zk:
+        code = "code-%s-%s.zip" % (APP_VERSION, datetime.now().strftime("%Y%m%d%H%M%S"))
+        with zipfile.ZipFile(os.path.join(BACKUP_DIR, code), "w", zipfile.ZIP_DEFLATED) as zk:
             for f in _code_paths():
                 zk.write(os.path.join(HERE, f), f)
-        for rel, content in files.items():
-            dest = os.path.join(HERE, *rel.split("/"))
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            tmp = dest + ".new"
-            with open(tmp, "wb") as out:
-                out.write(content)
-            os.replace(tmp, dest)
-    new_ver = _zip_version(data)
+        if b"def settle_update" in files["server.py"]:  # Live 1.4 and older don't know about this file
+            write_json(UPDATE_PATH, {"pending": {"version": new_ver, "from": APP_VERSION, "code": code, "data": saved, "starts": 0}})
+        _write_code(files)
     notes = str((man or {}).get("notes") or "").strip()
     if not notes:
         with zipfile.ZipFile(io.BytesIO(data)) as z:  # an update from Downloads carries its own notes
@@ -2461,7 +2906,7 @@ def apply_update(cfg, force_file=None):
         pass
     _log("Updated to version %s" % new_ver)
     schedule_restart()
-    return {"ok": True, "version": _zip_version(data)}
+    return {"ok": True, "version": new_ver}
 
 
 def repair_missing_files():
@@ -2473,10 +2918,10 @@ def repair_missing_files():
             page = f.read()
     except OSError:
         return
-    needed = set(re.findall(r'(?:src|href)="((?:js|css)/[a-z0-9\-]+\.(?:js|css))"', page))
+    needed = set(PAGE_FILE_RE.findall(page))
     try:
         with open(os.path.join(HERE, "setup.html"), "r", encoding="utf-8") as f:
-            needed |= set(re.findall(r'(?:src|href)="((?:js|css)/[a-z0-9\-]+\.(?:js|css))"', f.read()))
+            needed |= set(PAGE_FILE_RE.findall(f.read()))
     except OSError:
         pass
     missing = [p for p in needed if not os.path.exists(os.path.join(HERE, *p.split("/")))]
@@ -2510,8 +2955,7 @@ _ov_lock = threading.Lock()
 
 
 def load_overrides():
-    data = read_json(OVERRIDES_PATH, {})
-    return data if isinstance(data, dict) else {}
+    return read_data(OVERRIDES_PATH)
 
 
 def save_override(body):
@@ -2572,8 +3016,6 @@ def save_override(body):
 # Setup wizard support
 # ---------------------------------------------------------------------------
 
-import copy
-
 HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -2587,15 +3029,11 @@ def apply_timezone(cfg):
 
 
 def write_config(cfg):
+    write_json(CONFIG_PATH, cfg, indent=2)
     try:
-        if os.path.exists(CONFIG_PATH):
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                old = f.read()
-            with open(os.path.join(HERE, "config.backup.json"), "w", encoding="utf-8") as f:
-                f.write(old)
+        write_json(CONFIG_COPY, cfg, indent=2)
     except OSError:
         pass
-    write_json(CONFIG_PATH, cfg, indent=2)
 
 
 def setup_view(cfg):
@@ -2645,11 +3083,13 @@ def save_setup(new):
 
     tz = _clean_str(new.get("timezone"), 60)
     if tz:
-        if _get_tz(tz) is None and ZoneInfo is not None:
+        zone = _get_tz(tz)
+        if zone is None and ZoneInfo is not None:
             try:
                 ZoneInfo(tz)
             except Exception:
                 tz = ""
+        tz = _zone_name(zone) or tz
         if tz:
             cfg["timezone"] = tz
 
@@ -2778,9 +3218,7 @@ def test_email_login(host, username, password):
     if not username or not password:
         return {"ok": False, "error": "Enter the email address and app password first."}
     try:
-        conn = imaplib.IMAP4_SSL(host or "imap.gmail.com", 993, timeout=20)
-    except TypeError:
-        conn = imaplib.IMAP4_SSL(host or "imap.gmail.com", 993)
+        conn = imap_connect(host, timeout=20)
     except Exception:
         return {"ok": False, "error": "Couldn't reach the mail server. Check the internet connection and the server name."}
     try:
@@ -2817,6 +3255,8 @@ def search_places(q):
     return out
 
 
+# plain IP addresses and the endings home routers and Tailscale use
+HOME_NAME_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$|\.(local|localhost|lan|home|internal|home\.arpa|fritz\.box|ts\.net)$")
 STATIC_RE = re.compile(r"/(css|js)/[a-z0-9\-]+\.(css|js)")
 
 
@@ -2861,7 +3301,31 @@ class Handler(SimpleHTTPRequestHandler):
         """Setup pages show private links and passwords, so only this device may open them."""
         return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or bool(cfg.get("allow_remote_setup"))
 
+    def refused(self):
+        """Pages from other websites open in the same browser can't read or change the dashboard. Its own
+        pages always come from an address in this home, never from a website's name."""
+        host = (self.headers.get("Host") or "").strip().lower()
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        try:
+            name = urllib.parse.urlsplit("//" + host).hostname or ""
+        except ValueError:
+            name = "?."
+        ok = "." not in name or ":" in name or HOME_NAME_RE.search(name)
+        if not ok:
+            try:
+                ok = name in [str(h).lower() for h in load_config().get("allowed_hosts") or []]
+            except Exception:
+                pass
+        if ok and self.command != "GET":
+            ok = (not origin or origin.split("://", 1)[-1] == host) and self.headers.get("Sec-Fetch-Site") != "cross-site"
+        if not ok:
+            self.close_connection = True
+            self.send_json({"error": "This address isn't allowed."}, 403)
+        return not ok
+
     def do_POST(self):
+        if self.refused():
+            return
         path = urllib.parse.urlparse(self.path).path
         try:
             cfg = load_config()
@@ -2977,6 +3441,8 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"error": "not found"}, 404)
 
     def do_DELETE(self):
+        if self.refused():
+            return
         path = urllib.parse.urlparse(self.path).path
         m = re.fullmatch(r"/api/family/([0-9a-f]{6,32})", path)
         if not m:
@@ -2984,6 +3450,8 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"deleted": delete_family_event(m.group(1))})
 
     def do_GET(self):
+        if self.refused():
+            return
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query)
         try:
@@ -3093,7 +3561,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    cfg = load_config()
+    if settle_update():
+        time.sleep(30)  # the restart is on its way
+        return
+    cfg = check_settings_file()
     apply_timezone(cfg)
     port = int(cfg.get("port", 8765))
     server = ThreadingHTTPServer((cfg.get("host", "127.0.0.1"), port), Handler)

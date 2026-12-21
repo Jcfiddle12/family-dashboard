@@ -1,0 +1,111 @@
+/* Opens the dashboard and Settings in a real browser. Needs Playwright and Python; no internet.
+   Run from the repo folder:  node tests/test_browser.js [folder for screenshots] */
+"use strict";
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), net = require('net');
+const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
+
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fd-test-'));
+  for (const f of ['server.py', 'index.html', 'setup.html', 'js', 'css']) fs.cpSync(path.join(REPO, f), path.join(dir, f), { recursive: true });
+  const port = await new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  const cfg = Object.assign(JSON.parse(fs.readFileSync(path.join(REPO, 'config.json'))), {
+    setup_complete: true, open_browser: false, port, location: { name: 'My Home', lat: 30, lon: -97 }, people: [{ name: 'Robin', color: '#4f8cff', emails: [] }],
+    calendars: [{ name: 'Family', color: '#2bb673', source: 'dashboard' }], email_inbox: { enabled: false }
+  });
+  const save = () => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(cfg));
+  save();
+  fs.writeFileSync(path.join(dir, 'board.json'), '{"layout": ["clo'); // damaged
+  const server = spawn('python3', ['server.py', '--no-browser'], { cwd: dir, stdio: 'ignore' });
+  const browser = await chromium.launch();
+  const HOME = `http://localhost:${port}`;
+  let failed = 0;
+  async function open(route) {
+    const c = await browser.newContext({ viewport: { width: 1340, height: 800 } }), p = await c.newPage();
+    p.errors = []; p.on('pageerror', e => p.errors.push(e.message));
+    await p.route(u => u.origin !== HOME, r => r.abort());
+    if (route) await route(p);
+    return p;
+  }
+  async function test(name, fn) {
+    try { await fn(); console.log('ok    ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); }
+  }
+  // the first few requests for this address fail, like right after an update
+  const failFirst = (url, n, how) => p => p.route(HOME + url, r => n-- > 0 ? how(r) : r.continue());
+  const down = r => r.abort(), broken = r => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"x"}' });
+  for (let i = 0; i < 100; i++) { try { await fetch(HOME + '/api/config'); break; } catch (_) { await new Promise(r => setTimeout(r, 100)); } }
+
+  await Promise.all([
+    test('dashboard opens with the family\'s own data', async () => {
+      const p = await open(); await p.goto(HOME);
+      await p.waitForFunction(() => document.getElementById('place').textContent === 'My Home');
+      await p.waitForTimeout(1500);
+      assert.deepStrictEqual(p.errors, []);
+      assert.strictEqual(await p.locator('.demo-tag').count(), 0);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'dashboard.png') });
+    }),
+    ...[['no answer', down], ['an error', broken]].map(([what, how]) => test('dashboard waits when the program gives ' + what + ' at first', async () => {
+      const p = await open(failFirst('/api/config', 2, how)); await p.goto(HOME);
+      await p.waitForSelector('#reconnect:not([hidden])');
+      assert.strictEqual(await p.evaluate(() => DEMO), false);
+      await p.waitForFunction(() => document.getElementById('place').textContent === 'My Home', null, { timeout: 15000 });
+      assert.strictEqual(await p.isVisible('#reconnect'), false);
+      assert.strictEqual(await p.locator('.demo-tag').count(), 0);
+      assert.deepStrictEqual(p.errors, []);
+    })),
+    test('Settings waits too, and never shows the sample family', async () => {
+      const p = await open(failFirst('/api/setup', 2, down)); await p.goto(HOME + '/setup?settings&section=people');
+      await p.waitForSelector('text=Trying again');
+      assert.strictEqual(await p.isDisabled('#next'), true);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'settings-waiting.png') });
+      await p.waitForSelector('[data-person-name="0"]', { timeout: 15000 });
+      assert.strictEqual(await p.inputValue('[data-person-name="0"]'), 'Robin');
+      assert.strictEqual(await p.isDisabled('#next'), false);
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    ...['/', '/setup?settings'].map(url => test('a font server that hangs does not hold up ' + url, async () => {
+      const p = await open(p => p.route(/fonts\.googleapis/, () => { })); // never answers
+      const began = Date.now(); await p.goto(HOME + url, { waitUntil: 'commit' });
+      await p.waitForFunction(() => performance.getEntriesByType('paint').length && /My Home/.test(document.body.innerText + [...document.querySelectorAll('input')].map(i => i.value)), null, { timeout: 8000 });
+      assert.ok(Date.now() - began < 5000, 'took ' + (Date.now() - began) + ' ms');
+    })),
+    test('fonts still apply when they do load', async () => {
+      const p = await open(p => p.route(/fonts\.googleapis/, r => r.fulfill({ contentType: 'text/css', body: 'body{outline-color:rgb(1, 2, 3)}' })));
+      await p.goto(HOME);
+      await p.waitForFunction(() => getComputedStyle(document.body).outlineColor === 'rgb(1, 2, 3)');
+    }),
+    test('sample page still works', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForTimeout(500);
+      assert.deepStrictEqual(p.errors, []);
+      const q = await open(); await q.goto(HOME + '/setup.html?demo=1&settings&section=people'); await q.waitForSelector('[data-person-name="0"]');
+      assert.deepStrictEqual(q.errors, []);
+    }),
+  ]);
+  await test('a restored or damaged file shows in the health light, in both languages', async () => {
+    for (const [lang, title, hint] of [['en', 'Widgets file was damaged', 'There was no backup'], ['es', 'El archivo de widgets estaba dañado', 'No había un respaldo']]) {
+      cfg.language = lang; save();
+      const p = await open(p => p.route(HOME + '/api/health', async r => { const j = await (await r.fetch()).json(); j.problems.forEach(x => { x.since = '2026-01-01T00:00:00-06:00'; }); return r.fulfill({ json: j }); }));
+      await p.goto(HOME); await p.waitForFunction(() => healthProblems.length > 0, null, { timeout: 10000 });
+      await p.evaluate(() => showHealthSheet());
+      const text = await p.innerText('#sheet');
+      assert.ok(text.includes(title) && text.includes(hint), text);
+      await p.evaluate(() => { document.getElementById('whatsNew').hidden = true; });
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'health-' + lang + '.png') });
+    }
+  });
+  await test('every new message has a Spanish version', async () => {
+    cfg.language = 'es'; save();
+    const p = await open(); await p.goto(HOME); await p.waitForFunction(() => I18N.lang() === 'es');
+    const code = fs.readFileSync(path.join(REPO, 'server.py'), 'utf8');
+    const block = (a, b) => code.slice(code.indexOf(a), code.indexOf(b, code.indexOf(a)));
+    const texts = [...block('HEALTH_HINTS = {', '\n}').matchAll(/": "([^"]+)"/g)].map(m => m[1]);
+    for (const m of block('DATA_LABELS = {', '}').matchAll(/": "([^"]+)"/g)) texts.push(m[1] + ' restored from a backup', m[1] + ' file was damaged');
+    texts.push("Version 1.4.3 didn't start, so version 1.4.2 was put back", 'Backup from 2026-12-20 03:10', "The dashboard isn't answering yet. Trying again...",
+      "The update didn't work in a test run, so it wasn't installed. Your current version is untouched.");
+    assert.ok(texts.length > 18);
+    assert.deepStrictEqual(await p.evaluate(ts => ts.filter(t => I18N.tr(t) === t), texts), []);
+  });
+  await browser.close(); server.kill(); fs.rmSync(dir, { recursive: true, force: true });
+  process.exit(failed ? 1 : 0);
+})();

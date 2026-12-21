@@ -17,12 +17,21 @@ if not notes:
 # the notes ride along in js/notes.js: every updater copies js files, so the popup works however it was installed
 with open(os.path.join(repo, 'js', 'notes.js'), 'w', encoding='utf-8') as f:
     f.write('"use strict";\n/* Made by make_release.py: this build\'s patch notes, for the What\'s new popup. */\nvar BUILD_NOTES=' + json.dumps({"version": ver, "notes": notes}) + ';\n')
+# the build knows which channel it was made for (the bug button only shows on Dev builds)
+if branch not in ('dev', 'live'):
+    sys.exit('The branch must be dev or live.')
+srv = os.path.join(repo, 'server.py')
+code = open(srv, encoding='utf-8').read()
+code, n = re.subn(r'(?m)^BUILD_CHANNEL = "\w+"', 'BUILD_CHANNEL = "%s"' % branch, code)
+if n != 1:
+    sys.exit('server.py has no BUILD_CHANNEL line.')
+open(srv, 'w', encoding='utf-8').write(code)
 name = 'Family-Dashboard-%s.zip' % ver
 os.makedirs(out, exist_ok=True)
 zp = os.path.join(out, name)
 with zipfile.ZipFile(zp, 'w', zipfile.ZIP_DEFLATED) as z:
     for root, dirs, files in os.walk(repo):
-        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('cache', 'backups', '__pycache__', 'builds'))
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('cache', 'backups', '__pycache__', 'builds', 'tests'))
         for f in sorted(files):
             rel = os.path.relpath(os.path.join(root, f), repo).replace(os.sep, '/')
             if rel in SKIP or f.endswith(('.pyc', '.pid', '.log')):

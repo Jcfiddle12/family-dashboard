@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dashboard setup</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{--bg:#f3f0ea;--panel:#fff;--panel2:#faf8f4;--ink:#1d2127;--muted:#5b626c;--line:#e3ddd2;--accent:#2563d9;--accent-ink:#fff;--ok:#178a5b;--bad:#b3261e}
 *{box-sizing:border-box;min-width:0}
@@ -148,7 +148,7 @@ function sample() {
 async function getJSON(url, opts) {
   const r = await fetch(url, Object.assign({ cache: 'no-store' }, opts || {}));
   const j = await r.json().catch(() => ({}));
-  if (!r.ok && !('ok' in j)) throw new Error(j.error || ('HTTP ' + r.status));
+  if (!r.ok && !('ok' in j)) throw Object.assign(new Error(j.error || ('HTTP ' + r.status)), { status: r.status });
   return j;
 }
 const post = (url, body) => getJSON(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -686,7 +686,17 @@ function useGeo() {
 }
 
 /* ---------- start ---------- */
-api.load().catch(() => { DEMO = true; return sample(); }).then(cfg => {
+// Keeps trying instead of showing the sample family, which would look like the settings were gone
+function loadSettings() {
+  return api.load().catch(e => {
+    try { I18N.apply(localStorage.getItem('fd_lang') || 'en'); } catch (_) {}
+    $('step').innerHTML = `<p class="lead">${esc(e.status === 403 ? e.message : "The dashboard isn't answering yet. Trying again...")}</p>`;
+    return new Promise(r => setTimeout(r, 3000)).then(loadSettings);
+  });
+}
+$('back').disabled = $('next').disabled = true;
+loadSettings().then(cfg => {
+  $('back').disabled = $('next').disabled = false;
   S = cfg;
   firstRun = !cfg.setup_complete;
   S.people = S.people || []; S.calendars = S.calendars || [];
