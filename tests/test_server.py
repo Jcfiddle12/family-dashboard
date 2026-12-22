@@ -637,6 +637,43 @@ class Export(Case):
         self.assertEqual(self.s.list_exports(), [])
 
 
+class Log(Case):
+    def test_passwords_and_private_links_never_show(self):
+        s, link = self.s, "https://calendar.google.com/calendar/ical/alex%40example.com/private-0123456789abcdef0123/basic.ics"
+        cfg = dict(SETUP, hue={"username": "HueUserName1234567890"}, calendars=[{"name": "Alex", "ics": link}],
+                   email_inbox={"username": "dashboard@example.com", "app_password": "abcd efgh ijkl mnop", "anthropic_api_key": "sk-ant-0123456789"})
+        for line, want in (
+            ("Sign-in as abcd efgh ijkl mnop failed", "Sign-in as [hidden] failed"),
+            ("Sign-in as abcdefghijklmnop failed", "Sign-in as [hidden] failed"),
+            ("key sk-ant-0123456789, again sk-ant-0123456789", "key [hidden], again [hidden]"),
+            ("Couldn't open %s: timed out" % link, "Couldn't open https://calendar.google.com timed out"),
+            ("Couldn't open %s" % link.replace("https", "webcal"), "Couldn't open webcal://calendar.google.com"),
+            ("404 for /calendar/ical/x/private-0123456789abcdef0123/basic.ics", "404 for /calendar/ical/x/[hidden]/basic.ics"),
+            ("GET http://192.168.1.20/api/HueUserName1234567890/lights", "GET http://192.168.1.20"),
+            ("PUT /api/HueUserName1234567890/lights/1", "PUT /api/[hidden]/lights/1"),
+            ("https://alex:secret@example.com/feed and http://localhost:8765", "https://example.com and http://localhost:8765"),
+            ("Flights: using adsb.lol", "Flights: using adsb.lol"),
+        ):
+            self.assertEqual(s.without_secrets(line, cfg), want)
+            self.assertNotRegex(s._scrub(line, cfg), "(?i)mnop|sk-ant|0123456789|calendar.google|secret")
+        for empty in ({}, {"email_inbox": None, "hue": None}, {"email_inbox": {"app_password": ""}, "calendars": [{"source": "dashboard"}]}):
+            self.assertEqual(s.without_secrets("Nightly backup saved", empty), "Nightly backup saved")
+
+    def test_only_on_this_device(self):
+        h = object.__new__(self.s.Handler)
+        h.send_json = mock.Mock()
+        for address, stopped in (("192.168.1.50", True), ("127.0.0.1", False)):
+            h.client_address = (address, 5000)
+            for path in ("/api/log", "/api/backups", "/api/backups/export", "/api/backups/import"):
+                self.assertEqual(h.blocked(path, SETUP), stopped, (address, path))
+
+    def test_keeps_the_last_200_lines(self):
+        with mock.patch("builtins.print"):
+            for n in range(250):
+                self.s._log("Line %d" % n)
+        self.assertEqual((len(self.s.LOG_LINES), self.s.LOG_LINES[0][20:], self.s.LOG_LINES[-1][20:]), (200, "Line 50", "Line 249"))
+
+
 class WhatsNew(Case):
     def test_once_after_each_update(self):
         s, path = self.s, os.path.join(self.dir, "whatsnew.json")
@@ -805,6 +842,15 @@ class Running(unittest.TestCase):
         with open(os.path.join(self.app, "lib", "test.py")) as f:
             self.assertEqual(f.read(), "NAME = 'from lib'\n")
         self.assertIn("lib/test.py", get(self.app, "files.json"))
+
+    def test_log(self):
+        self.install(REPO, "")
+        self.run_app()
+        status, answer = self.call("GET", "/api/log")
+        self.assertEqual((status, answer["lines"][-1][20:]), (200, "Version %s started" % VERSION))
+        self.call("POST", "/api/backups", {})
+        self.call("POST", "/api/backups/import", {"data": {"app": "Family Dashboard", "format": 1, "files": {}}})
+        self.assertIn("Import refused", self.call("GET", "/api/log")[1]["lines"][-1])
 
     def test_moving_to_another_device(self):
         os.mkdir(os.path.join(self.tmp, "Downloads"))

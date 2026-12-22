@@ -242,6 +242,19 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       assert.strictEqual(sent[0].data.files['config.json'].location.name, 'My Home'); assert.deepStrictEqual(sent[1], { name });
       assert.deepStrictEqual(p.errors.concat(q.errors), []);
     }),
+    test('Settings shows the log, the newest line last', async () => {
+      const p = await open(); await p.goto(HOME + '/setup?settings&section=system'); await p.waitForSelector('#logBtn');
+      await p.waitForFunction(() => /Version \S+ started/.test(document.getElementById('log').textContent));
+      const lines = Array.from({ length: 200 }, (_, i) => `2026-12-22 09:41:00 Line ${i} <b>as it is</b>`);
+      await p.route(HOME + '/api/log', r => r.fulfill({ json: { lines } }));
+      await p.click('#logBtn'); await p.waitForFunction(() => /Line 199/.test(document.getElementById('log').textContent));
+      const at = await p.$eval('#log', e => ({ last: e.textContent.split('\n').pop(), left: e.scrollHeight - e.scrollTop - e.clientHeight, tall: e.clientHeight, page: document.documentElement.scrollWidth <= innerWidth }));
+      assert.strictEqual(at.last, lines[199]); assert.ok(at.left < 2 && at.tall < 400 && at.page, JSON.stringify(at));
+      if (SHOTS) { await p.locator('#log').scrollIntoViewIfNeeded(); await p.evaluate(() => scrollBy(0, 200)); await p.screenshot({ path: path.join(SHOTS, 'log.png') }); }
+      await p.unroute(HOME + '/api/log'); await p.route(HOME + '/api/log', r => r.abort());
+      await p.click('#logBtn'); await p.waitForFunction(() => /^Couldn't get the log/.test(document.getElementById('logMsg').textContent));
+      assert.deepStrictEqual(p.errors, []);
+    }),
     test('All off can be undone', async () => {
       const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
       await p.evaluate(() => { window.told = []; for (const n of ['hueAll', 'hueUndoOff']) { const was = api[n]; api[n] = x => { told.push([n, x]); return was(x); }; } return saveBoard({ layout: ['clock', 'hue', 'flights'] }).then(() => loadHue(true)); });
@@ -302,7 +315,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     const texts = [...block('HEALTH_HINTS = {', '\n}').matchAll(/": "([^"]+)"/g)].map(m => m[1]);
     for (const m of block('DATA_LABELS = {', '}').matchAll(/": "([^"]+)"/g)) texts.push(m[1] + ' restored from a backup', m[1] + ' file was damaged');
     texts.push(...[...block('def check_export', '\n_update_state = ').matchAll(/ValueError\("([^"]+)"\)/g)].map(m => m[1]), "That file isn't in Downloads any more.", 'Tap again to replace everything', 'Checking the file...',
-      'Importing the settings', 'Exporting...', 'Saved in Downloads: Family Dashboard settings 2026-12-22-0941.json', 'Sat, Dec 20, 3:05 AM (before an import)', 'Sat, Dec 20, 3:05 AM (before an update)', 'Downloading the file.');
+      'Importing the settings', 'Exporting...', 'Saved in Downloads: Family Dashboard settings 2026-12-22-0941.json', 'Sat, Dec 20, 3:05 AM (before an import)', 'Sat, Dec 20, 3:05 AM (before an update)', 'Downloading the file.', 'Nothing in the log yet.', "Couldn't get the log. Try again.");
     texts.push('Garage sensor battery is low (12%)', 'Live channel', 'Dev channel', 'Dev build, Live channel', 'Not checked for updates yet', 'Installed Dec 20, 3:05 AM');
     texts.push('Checked 9:41 PM, you\'re up to date', 'Checked Dec 21, 9:41 PM, 1.4.3 is ready', 'Checked 9:41 PM, Live 1.4.1 is ready', 'Checked 9:41 PM, couldn\'t reach GitHub',
       'Checked 9:41 PM, 1.4.3 is ready in Downloads', 'Checked 9:41 PM, no release has been published yet', 'All lights are off', 'Overlaps with', 'Overlaps with another event', 'Overlapping events');

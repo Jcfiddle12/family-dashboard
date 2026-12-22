@@ -827,7 +827,7 @@ OLD_DEFAULT_URL = "https://api.airplanes.live/v2/point/{lat}/{lon}/{radius_nm}"
 _flight_state = {"good": None, "last_error": None}
 
 
-LOG_LINES = []  # the last lines of the log, for bug reports
+LOG_LINES = []  # the last lines of the log, for Settings and bug reports
 
 # ---------------------------------------------------------------------------
 # Health check: what isn't working right now, for the light on the toolbar
@@ -938,6 +938,19 @@ def _log(msg):
     print(line, flush=True)
     LOG_LINES.append(line)
     del LOG_LINES[:-200]
+
+
+def without_secrets(text, cfg):
+    """Takes out saved passwords and keys, and everything in a link but the site's name (calendar links are private)."""
+    inbox, text = cfg.get("email_inbox") or {}, str(text)
+    password = str(inbox.get("app_password") or "")
+    secrets = [password, password.replace(" ", ""), inbox.get("anthropic_api_key"), (cfg.get("hue") or {}).get("username")]
+    for c in cfg.get("calendars", []):
+        secrets += [part for part in re.split(r"[/?&=]", re.sub(r"^\w+://[^/]*", "", str(c.get("ics") or ""))) if len(part) >= 16]
+    for s in sorted({str(s).strip() for s in secrets if s}, key=len, reverse=True):
+        if len(s) >= 6:
+            text = text.replace(s, "[hidden]")
+    return re.sub(r"(?i)\b((?:https?|webcals?)://)(?:[^/\s@]*@)?([^/\s?#]+)\S*", r"\1\2", text)
 
 
 def fetch_aircraft(cfg, lat, lon, radius_nm):
@@ -1912,11 +1925,11 @@ def inbox_worker():
                 health_set("email")
         except imaplib.IMAP4.error as e:
             health_set("email", "Email sign-in failed", e)
-            print(f"Inbox sign-in problem: {e}")
+            _log("Email sign-in problem: %s" % e)
             last_imap = time.time()
         except Exception as e:
             health_set("email", "Email forwarding can't connect", e, "email-net")
-            print(f"Inbox check problem: {e}")
+            _log("Email check problem: %s" % e)
             last_imap = time.time()
         time.sleep(20)
 
@@ -2832,7 +2845,7 @@ def is_dev_build():
 def _scrub(text, cfg):
     """Takes out anything private before a report leaves the tablet: links, email addresses,
     people's and calendars' names, the home location."""
-    text = re.sub(r"(https?|webcal)://\S+", "[link]", str(text))
+    text = re.sub(r"(https?|webcal)://\S+", "[link]", without_secrets(text, cfg))
     text = re.sub(r"[^@\s]+@[^@\s]+\.[^@\s]+", "[email]", text)
     names = [p.get("name") for p in cfg.get("people", [])] + [c.get("name") for c in cfg.get("calendars", [])]
     names += [cfg.get("location", {}).get("name"), (cfg.get("email_inbox") or {}).get("username")]
@@ -3496,7 +3509,7 @@ class Handler(SimpleHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     # private links, passwords, lights and maintenance: only on the dashboard device
-    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/email", "/api/bugreport", "/api/health")
+    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/email", "/api/bugreport", "/api/health", "/api/log")
 
     def blocked(self, path, cfg):
         if path.startswith(self.LOCAL_ONLY) and not self.is_local(cfg):
@@ -3690,7 +3703,7 @@ class Handler(SimpleHTTPRequestHandler):
                 try:
                     return self.send_json({"results": search_places((qs.get("q") or [""])[0])})
                 except Exception as e:
-                    print(f"Place search problem: {e}")
+                    _log("Place search problem: %s" % e)
                     return self.send_json({"error": "Place search isn't working right now."}, 502)
             return self.send_json({"error": "not found"}, 404)
         if parsed.path == "/api/config":
@@ -3758,6 +3771,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json(info)
             return self.send_json({"backups": list_backups(), "version": APP_VERSION,
                                    "exports": [{"name": x["name"], "time": x["time"]} for x in list_exports()]})
+        if parsed.path == "/api/log":
+            return self.send_json({"lines": [without_secrets(line, cfg) for line in list(LOG_LINES)]})
         if parsed.path == "/api/backups/export":
             body = json.dumps(export_settings(), indent=1).encode("utf-8")
             self.send_response(200)
@@ -3817,7 +3832,7 @@ def main():
     repair_missing_files()
     threading.Thread(target=nightly_worker, daemon=True).start()
     threading.Thread(target=health_worker, daemon=True).start()
-    print("Version %s" % APP_VERSION)
+    _log("Version %s started" % APP_VERSION)
     if cfg.get("email_inbox", {}).get("enabled"):
         print(f"Checking {cfg['email_inbox'].get('username')} for forwarded emails.")
     if cfg.get("open_browser", True) and "--no-browser" not in sys.argv:
