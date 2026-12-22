@@ -189,6 +189,15 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       assert.match(await p.innerText('.clash-row'), /^Overlaps with Soccer 4 PM to 5 PM$/);
       assert.deepStrictEqual(p.errors, []);
     }),
+    test('Updates and backups says when it last checked and what it found', async () => {
+      const p = await open(); let n = 0;
+      await p.route(HOME + '/api/update', r => r.fulfill({ json: { current: '1.4.2', available: n ? '1.4.3' : null, source: n ? 'online' : null, notes: '', error: '', downgrade: false, checked: n++ ? 'Checked 9:42 PM, 1.4.3 is ready' : "Checked 9:41 PM, you're up to date" } }));
+      await p.goto(HOME + '/setup?settings&section=system'); await p.waitForSelector('#updNote'); await p.waitForFunction(() => /9:41 PM, you're up to date/.test(document.getElementById('updNote').textContent));
+      assert.strictEqual(await p.locator('#updApply').count(), 0);
+      await p.click('#updCheck'); await p.waitForFunction(() => /9:42 PM, 1.4.3 is ready/.test(document.getElementById('updNote').textContent));
+      assert.strictEqual(await p.locator('#updApply').count(), 1);
+      assert.deepStrictEqual(p.errors, []);
+    }),
     test('All off can be undone', async () => {
       const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
       await p.evaluate(() => { window.told = []; for (const n of ['hueAll', 'hueUndoOff']) { const was = api[n]; api[n] = x => { told.push([n, x]); return was(x); }; } return saveBoard({ layout: ['clock', 'hue', 'flights'] }).then(() => loadHue(true)); });
@@ -248,9 +257,10 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     const block = (a, b) => code.slice(code.indexOf(a), code.indexOf(b, code.indexOf(a)));
     const texts = [...block('HEALTH_HINTS = {', '\n}').matchAll(/": "([^"]+)"/g)].map(m => m[1]);
     for (const m of block('DATA_LABELS = {', '}').matchAll(/": "([^"]+)"/g)) texts.push(m[1] + ' restored from a backup', m[1] + ' file was damaged');
-    texts.push('All lights are off', 'Overlaps with', 'Overlaps with another event', 'Overlapping events');
+    texts.push('Checked 9:41 PM, you\'re up to date', 'Checked Dec 21, 9:41 PM, 1.4.3 is ready', 'Checked 9:41 PM, Live 1.4.1 is ready', 'Checked 9:41 PM, couldn\'t reach GitHub',
+      'Checked 9:41 PM, 1.4.3 is ready in Downloads', 'Checked 9:41 PM, no release has been published yet', 'All lights are off', 'Overlaps with', 'Overlaps with another event', 'Overlapping events');
     // everything on these Settings screens
-    for (const s of ['screen']) {
+    for (const s of ['screen', 'system']) {
       await p.goto(HOME + '/setup.html?demo=1&settings&section=' + s); await p.waitForSelector('#step h2');
       texts.push(...await p.evaluate(async () => {
         I18N.apply('en'); drawSettings(); await new Promise(r => setTimeout(r, 200));

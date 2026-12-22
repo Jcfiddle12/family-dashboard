@@ -2461,7 +2461,7 @@ def restore_backup(name):
     return {"ok": True}
 
 
-_update_state = {"checked": 0, "available": None, "installing": False, "tries": ("", 0)}
+_update_state = {"checked": 0, "available": None, "installing": False, "tries": ("", 0), "last": None}
 
 
 def daily_update_check(cfg, now):
@@ -2625,11 +2625,29 @@ def _find_update(cfg):
 
 def check_update(cfg):
     res = _find_update(cfg)[0]
-    if res.get("error") and "No release" not in res["error"]:
+    missed = bool(res["error"]) and "No release" not in res["error"]
+    if missed:
         health_set("updates", "Can't check for updates", res["error"])
     else:
         health_set("updates")
+    if missed:
+        found = "couldn't reach GitHub"
+    elif res["available"]:
+        found = "%s%s is ready%s" % ("Live " if res["downgrade"] else "", res["available"], " in Downloads" if res["source"] == "downloads" else "")
+    else:
+        found = "no release has been published yet" if res["error"] else "you're up to date"
+    _update_state["last"] = (datetime.now(), found)
+    res["checked"] = last_checked()
     return res
+
+
+def last_checked():
+    """When updates were last checked for and what was found: "Checked 9:41 PM, you're up to date"."""
+    if not _update_state["last"]:
+        return ""
+    when, found = _update_state["last"]
+    day = "" if when.date() == date.today() else "%s %d, " % (when.strftime("%b"), when.day)
+    return "Checked %s%s, %s" % (day, when.strftime("%I:%M %p").lstrip("0"), found)
 
 
 WHATSNEW_FILE = os.path.join(HERE, "whatsnew.json")

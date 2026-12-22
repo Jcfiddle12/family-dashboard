@@ -392,6 +392,28 @@ class Updates(Case):
             self.s.daily_update_check(cfg, datetime(2026, 12, 22, 3))
             self.assertEqual(install.call_count, 6)
 
+    def test_last_checked(self):
+        s = self.s
+        s._download_candidates = lambda: []
+        self.assertEqual(s.last_checked(), "")
+        release = {"version": VERSION, "url": "x"}
+
+        def github(url, **how):
+            if isinstance(release, Exception):
+                raise release
+            return json.dumps(release).encode()
+        with mock.patch.object(s, "http_get", github), mock.patch.object(s, "datetime", wraps=datetime) as clock:
+            clock.now.side_effect = lambda *a: datetime.now().replace(hour=21, minute=41)
+            for release, found in ((release, "you're up to date"), (dict(release, version="9.9.9"), "9.9.9 is ready"), (OSError("no internet"), "couldn't reach GitHub"),
+                                   ({}, "no release has been published yet"), (dict(release, version="1.0"), "Live 1.0 is ready")):
+                self.assertEqual(s.check_update({})["checked"], "Checked 9:41 PM, " + found)
+                self.assertEqual(s.last_checked(), "Checked 9:41 PM, " + found)
+            release = {"version": VERSION, "url": "x"}
+            s.daily_update_check({}, datetime.now().replace(hour=12))  # the daily check keeps it too
+        self.assertIn("you're up to date", s.last_checked())
+        s._update_state["last"] = (datetime(2026, 1, 5, 0, 7), "couldn't reach GitHub")
+        self.assertEqual(s.last_checked(), "Checked Jan 5, 12:07 AM, couldn't reach GitHub")
+
     def test_power_cut_while_copying_files(self):
         os.makedirs(self.s.BACKUP_DIR)
         with zipfile.ZipFile(os.path.join(self.s.BACKUP_DIR, "code-x.zip"), "w") as z:

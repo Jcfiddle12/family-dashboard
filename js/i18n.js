@@ -185,6 +185,7 @@ var I18N = (function () {
     "Warnings and advisories for your area show as a bar above the calendar.": "Las alertas y avisos de tu zona aparecen como una barra arriba del calendario.",
     "When nobody touches the screen, go back to this month after": "Cuando nadie toca la pantalla, volver a este mes después de",
     "Never": "Nunca", "Language": "Idioma", "Language / Idioma": "Idioma / Language",
+    "Installing it moves this tablet off the Dev build.": "Al instalarla, esta tableta deja la versión de pruebas.",
     "You're on the newest version.": "Tienes la versión más reciente.", "Check again": "Revisar otra vez", "Install update": "Instalar actualización",
     "Tap again to install": "Toca otra vez para instalar", "Tap again to restore": "Toca otra vez para restaurar", "Installing...": "Instalando...",
    
@@ -319,7 +320,11 @@ var I18N = (function () {
     [/^(.+) on or off$/, "$1: encender o apagar"], [/^(.+) brightness$/, "Brillo de $1"], [/^(.+) \(zone\)$/, "$1 (zona)"],
     [/^City (\d)$/, "Ciudad $1"], [/^Spot (\d)$/, "Lugar $1"], [/^Step (\d) of (\d)$/, "Paso $1 de $2"],
     [/^Version (.+) didn't start, so version (.+) was put back$/, "La versión $1 no arrancó, así que se volvió a la versión $2"], [/^Backup from (.+)$/, "Respaldo del $1"],
-    [/^Version (.+) is ready in Downloads\.$/, "La versión $1 está lista en Descargas."], [/^Version (.+) is ready\.$/, "La versión $1 está lista."], [/^What's new in (.+)$/, "Novedades en $1"], [/^Calendar "(.+)" can't refresh$/, 'El calendario "$1" no se puede actualizar'], [/^Calendar "(.+)" can't load$/, 'El calendario "$1" no se puede cargar'],
+    [/^Version (.+) is ready$/, "La versión $1 está lista"],
+    [/^Checked (.+?), (?:(you're up to date)|(couldn't reach GitHub)|(no release has been published yet)|(Live )?([\d.]+) is ready( in Downloads)?)$/, function (_, when, ok, off, none, live, v, dl) {
+      return "Última revisión: " + when + ", " + (ok ? "estás al día" : off ? "no se pudo conectar con GitHub" : none ? "todavía no se ha publicado ninguna versión" : "la versión " + (live ? "estable " : "") + v + " está lista" + (dl ? " en Descargas" : ""));
+    }],
+    [/^What's new in (.+)$/, "Novedades en $1"], [/^Calendar "(.+)" can't refresh$/, 'El calendario "$1" no se puede actualizar'], [/^Calendar "(.+)" can't load$/, 'El calendario "$1" no se puede cargar'],
     [/^Since (.+)$/, "Desde $1"], [/^Bright \((\d+) lux\)$/, "Claro ($1 lux)"], [/^Dark \((\d+) lux\)$/, "Oscuro ($1 lux)"], [/^The link wasn't found \((\d+)\)\.$/, "No se encontró el enlace ($1)."], [/^Access was refused \((\d+)\)\.$/, "Se negó el acceso ($1)."], [/^The service is having trouble \((\d+)\)\.$/, "El servicio tiene problemas ($1)."], [/^1 thing needs a look$/, "1 cosa necesita atención"], [/^(\d+) things need a look$/, "$1 cosas necesitan atención"], [/^Motion (\d+) min ago$/, "Movimiento hace $1 min"], [/^Motion (\d+) h ago$/, "Movimiento hace $1 h"], [/^Motion (\d+) d ago$/, "Movimiento hace $1 d"], [/^Motion just now$/, "Movimiento hace un momento"],
     [/^Used (\d+) min ago$/, "Usado hace $1 min"], [/^Used (\d+) h ago$/, "Usado hace $1 h"], [/^Used (\d+) d ago$/, "Usado hace $1 d"], [/^Used just now$/, "Usado hace un momento"],
     [/^Battery (\d+)%$/, "Batería $1%"], [/^(.+) is on$/, "$1 está encendido"], [/^(.+) is off\. Its motion automations won't run until it's back on\.$/, "$1 está apagado. Sus automatizaciones de movimiento no funcionarán hasta que lo enciendas."], [/^This is Dev build (.+)\. Say what happened and what you expected instead\.$/, "Esta es la versión de pruebas $1. Di qué pasó y qué esperabas."], [/^Report #(\d+) is ready$/, "El reporte #$1 está listo"], [/^Live version (.+) is ready\. Installing it moves this tablet off the Dev build\.$/, "La versión estable $1 está lista. Al instalarla, esta tableta deja la versión de pruebas."],

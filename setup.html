@@ -173,9 +173,9 @@ const api = {
   huePair: ip => DEMO ? Promise.resolve((DEMO_HUE.paired = true, { ok: true })) : post('/api/hue/pair', { ip }),
   hueRooms: ids => DEMO ? Promise.resolve((DEMO_HUE.chosen = ids, DEMO_HUE)) : post('/api/hue/rooms', { rooms: ids }),
   hueForget: () => DEMO ? Promise.resolve((DEMO_HUE.paired = false, { ok: true })) : post('/api/hue/forget', {}),
-  updCheck: () => DEMO ? Promise.resolve({ current: '1.1', available: null }) : getJSON('/api/update'),
+  updCheck: () => DEMO ? Promise.resolve({ current: '1.4.2', available: null, checked: `Checked ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}, you're up to date` }) : getJSON('/api/update'),
   updApply: () => DEMO ? Promise.resolve({ ok: false, error: 'Nothing to install in sample mode.' }) : post('/api/update', {}),
-  backups: () => DEMO ? Promise.resolve({ version: '1.1', backups: [{ name: 'backup-2026-12-18.zip', time: new Date(Date.now() - 16 * 36e5).toISOString() }, { name: 'backup-2026-12-17.zip', time: new Date(Date.now() - 40 * 36e5).toISOString() }] }) : getJSON('/api/backups'),
+  backups: () => DEMO ? Promise.resolve({ version: '1.4.2', backups: [{ name: 'backup-2026-12-18.zip', time: new Date(Date.now() - 16 * 36e5).toISOString() }, { name: 'backup-2026-12-17.zip', time: new Date(Date.now() - 40 * 36e5).toISOString() }] }) : getJSON('/api/backups'),
   backupNow: () => DEMO ? Promise.resolve({ ok: true, backups: [{ name: 'backup-now-120000.zip', time: new Date().toISOString() }] }) : post('/api/backups', {}),
   restore: name => DEMO ? Promise.resolve({ ok: true }) : post('/api/backups/restore', { name }),
   restart: () => DEMO ? Promise.resolve({ ok: true }) : post('/api/restart', {})
@@ -353,7 +353,7 @@ const VIEWS = {
     const u = U || {}, bks = (BK && BK.backups) || [];
     return `
     <h2>Updates and backups</h2>
-    <div class="sysrow"><div class="grow"><b>Version ${esc(u.current || (BK && BK.version) || '')}</b><small id="updNote">${u.downgrade ? `Live version ${esc(u.available)} is ready. Installing it moves this tablet off the Dev build.` : u.available ? `Version ${esc(u.available)} is ready${u.source === 'downloads' ? ' in Downloads' : ''}.` : u.error ? esc(u.error) : U ? "You're on the newest version." : 'Checking...'}</small></div>
+    <div class="sysrow"><div class="grow"><b>Version ${esc(u.current || (BK && BK.version) || '')}</b><small id="updNote">${u.checked ? esc(u.checked) : u.error ? esc(u.error) : 'Checking...'}</small>${u.downgrade ? '<small>Installing it moves this tablet off the Dev build.</small>' : ''}</div>
       <button class="btn" type="button" id="updCheck">Check again</button>${u.available ? `<button class="btn primary" type="button" id="updApply">${u.downgrade ? 'Switch to Live' : 'Install update'}</button>` : ''}</div>
     ${u.available && u.notes ? `<div class="upd-notes"><b>What's new in ${esc(u.available)}</b><div class="upd-notes-text" data-notr>${esc(u.notes)}</div></div>` : ''}
     <label>Update channel<select id="updChan">
@@ -476,7 +476,7 @@ function problems() {
 
 /* ---------- settings mode ---------- */
 const SECTIONS = [['location', 'Home'], ['people', 'People'], ['calendars', 'Calendars'], ['filters', 'Filters'], ['widgets', 'Widgets'], ['lights', 'Lights'], ['email', 'Email'], ['screen', 'Screen'], ['system', 'Updates and backups']];
-let SETTINGS = false, section = 'location', B = null, H = null, U = null, BK = null, dirty = false, boardDirty = false;
+let SETTINGS = false, section = 'location', B = null, H = null, U = null, BK = null, asked = false, dirty = false, boardDirty = false;
 const fmtBk = b => { const d = new Date(b.time); return (isNaN(d) ? b.name : d.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + (/before-restore/.test(b.name) ? ' (before a restore)' : /\d{6}\.zip$/.test(b.name) ? ' (manual)' : ''); };
 function drawSettings() {
   $('tabs').innerHTML = SECTIONS.map(([k, l]) => `<button type="button" role="tab" data-sec="${k}" aria-selected="${k === section}">${l}</button>`).join('');
@@ -484,7 +484,7 @@ function drawSettings() {
   $('stepNote').innerHTML = dirty || boardDirty ? '<span class="dirty">Unsaved changes</span>' : '';
   if (section === 'widgets' && !B) api.board().then(r => { B = r.board; if (section === 'widgets') drawSettings(); });
   if (section === 'lights' && !H) api.hue().then(r => { H = r; if (section === 'lights') drawSettings(); }).catch(e => { H = { paired: false }; drawSettings(); });
-  if (section === 'system' && !BK) { api.backups().then(r => { BK = r; if (section === 'system') drawSettings(); }); api.updCheck().then(r => { U = r; if (section === 'system') drawSettings(); }).catch(() => { U = { error: "Couldn't check for updates." }; if (section === 'system') drawSettings(); }); }
+  if (section === 'system' && !asked) { asked = true; api.backups().then(r => { BK = r; if (section === 'system') drawSettings(); }); api.updCheck().then(r => { U = r; if (section === 'system') drawSettings(); }).catch(() => { U = { error: "Couldn't check for updates." }; if (section === 'system') drawSettings(); }); }
 }
 function collectSettings() {
   collect();
