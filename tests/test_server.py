@@ -508,6 +508,22 @@ class WhatsNew(Case):
         self.assertTrue(s.whats_new())
         self.assertTrue(os.path.exists(path))
 
+    def test_install_time(self):
+        s = self.s
+        s.whats_new_seen()
+        with mock.patch.object(s, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = datetime(2026, 12, 20, 3, 5)
+            first = s.installed_at()
+            self.assertEqual(first, "2026-12-20T03:05-06:00")
+            clock.now.return_value = datetime(2026, 12, 22, 9, 0)
+            self.assertEqual(s.installed_at(), first)  # a restart isn't an install
+            self.assertFalse(s.whats_new())
+            s.APP_VERSION = "9.9.9"
+            self.assertEqual(s.installed_at(), "2026-12-22T09:00-06:00")
+        s.whats_new_seen()
+        self.assertEqual(s.installed_at(), "2026-12-22T09:00-06:00")
+        self.assertFalse(s.whats_new())
+
 
 class Running(unittest.TestCase):
     """A real dashboard, started and restarted the way the tablet does it."""

@@ -13,10 +13,21 @@ function applyCardColors(){
 function setPainting(on){
   document.body.classList.toggle("painting",on);$("paintBar").hidden=!on;$("paintBtn").setAttribute("aria-pressed",on?"true":"false");
 }
+/* the clock's card also says which version this is */
+function aboutText(c){
+  var d=new Date(c.installed),ch=c.update_channel==="dev"?"Dev":"Live";
+  return '<div><b>Version '+esc(c.version||"")+'</b> <span>'+(c.dev_build&&ch==="Live"?"Dev build, ":"")+ch+' channel</span></div>'+
+    (isNaN(d)?"":'<div>Installed '+MONTHS[d.getMonth()].slice(0,3)+" "+d.getDate()+", "+fmtTime(d)+'</div>')+
+    '<div>'+esc(c.checked||"Not checked for updates yet")+'</div>';
+}
+function refreshAbout(){
+  if(!DEMO)api.config().then(function(c){var el=$("aboutBox");if(el)el.innerHTML=aboutText(c)}).catch(function(){});
+}
 function showCardColor(name){
   setPainting(false);
   var l=cardLook(name),isSide=name!=="calendar";
   openSheet('<h2>'+esc(isSide?widgetName(name):"Calendar")+'</h2>'+
+    (name==="clock"?'<div class="about" id="aboutBox">'+aboutText(cfg)+'</div>':"")+
     (isSide?'<div class="k3" style="margin-top:6px">Show in this spot</div><div class="wpick" id="wPick">'+WIDGETS.map(function(w){var spot=(board.layout||[]).indexOf(w[0]);
       return '<button type="button" data-widget="'+w[0]+'" aria-pressed="'+(w[0]===name)+'"><span>'+w[1]+'</span>'+esc(w[2])+(spot>=0&&w[0]!==name?'<small style="font-weight:500;color:var(--muted);font-size:11px">on screen, will swap</small>':"")+'</button>'}).join("")+'</div>'+widgetSettingsHTML(name):"")+
     '<div class="k3">Card color</div>'+
@@ -29,6 +40,7 @@ function showCardColor(name){
     '<div class="dr-note" style="margin-top:14px">Only changes this card on this screen. Works with light, dark and night looks.</div>',null,isSide);
   $("sheet").setAttribute("data-cardname",name);
   bindWidgetSettings(name);
+  if(name==="clock")refreshAbout();
 }
 function saveCardColor(name,change){
   var l=cardLook(name),body={key:"card|"+name,color:"color" in change?change.color:l.color,strong:"strong" in change?change.strong:l.strong};

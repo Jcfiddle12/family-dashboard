@@ -198,6 +198,24 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       assert.strictEqual(await p.locator('#updApply').count(), 1);
       assert.deepStrictEqual(p.errors, []);
     }),
+    test('holding the clock shows the version, channel, install time and last check', async () => {
+      const p = await open(); let build = { whats_new: false, version: '1.4.2', dev_build: true, update_channel: 'dev', installed: '2026-12-20T03:05-06:00', checked: '' };
+      await p.route(HOME + '/api/config', async r => r.fulfill({ json: Object.assign(await (await r.fetch()).json(), build) }));
+      await p.goto(HOME); await p.waitForFunction(() => document.getElementById('place').textContent === 'My Home');
+      const hold = async () => {
+        const at = await p.locator('[data-card=clock]').boundingBox();
+        await p.mouse.move(at.x + 40, at.y + 40); await p.mouse.down(); await p.waitForSelector('#aboutBox'); await p.mouse.up();
+        await p.waitForTimeout(300); return p.innerText('#aboutBox');
+      };
+      const day = await p.evaluate(() => fmtTime(new Date('2026-12-20T03:05-06:00')));
+      assert.strictEqual(await hold(), `Version 1.4.2 Dev channel\nInstalled Dec 20, ${day}\nNot checked for updates yet`);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'clock.png') });
+      await p.click('#closeSheet');
+      build = { whats_new: false, version: '1.4.3', dev_build: false, update_channel: 'live', installed: '2026-12-21T03:05-06:00', checked: "Checked 9:41 PM, you're up to date" };  // the page has been open since before
+      assert.strictEqual(await hold(), `Version 1.4.3 Live channel\nInstalled Dec 21, ${day}\nChecked 9:41 PM, you're up to date`);
+      await p.evaluate(() => showCardColor('weather')); assert.strictEqual(await p.locator('#aboutBox').count(), 0);
+      assert.deepStrictEqual(p.errors, []);
+    }),
     test('All off can be undone', async () => {
       const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
       await p.evaluate(() => { window.told = []; for (const n of ['hueAll', 'hueUndoOff']) { const was = api[n]; api[n] = x => { told.push([n, x]); return was(x); }; } return saveBoard({ layout: ['clock', 'hue', 'flights'] }).then(() => loadHue(true)); });
@@ -257,6 +275,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     const block = (a, b) => code.slice(code.indexOf(a), code.indexOf(b, code.indexOf(a)));
     const texts = [...block('HEALTH_HINTS = {', '\n}').matchAll(/": "([^"]+)"/g)].map(m => m[1]);
     for (const m of block('DATA_LABELS = {', '}').matchAll(/": "([^"]+)"/g)) texts.push(m[1] + ' restored from a backup', m[1] + ' file was damaged');
+    texts.push('Live channel', 'Dev channel', 'Dev build, Live channel', 'Not checked for updates yet', 'Installed Dec 20, 3:05 AM');
     texts.push('Checked 9:41 PM, you\'re up to date', 'Checked Dec 21, 9:41 PM, 1.4.3 is ready', 'Checked 9:41 PM, Live 1.4.1 is ready', 'Checked 9:41 PM, couldn\'t reach GitHub',
       'Checked 9:41 PM, 1.4.3 is ready in Downloads', 'Checked 9:41 PM, no release has been published yet', 'All lights are off', 'Overlaps with', 'Overlaps with another event', 'Overlapping events');
     // everything on these Settings screens

@@ -2720,17 +2720,35 @@ def make_bug_report(cfg, body):
     return {"id": num, "title": title, "url": url}
 
 
+def _version_notes(**change):
+    """whatsnew.json: the version whose notes were seen, and when the running version was installed."""
+    w = read_json(WHATSNEW_FILE)
+    w = {k: w[k] for k in ("seen", "installed") if k in w} if isinstance(w, dict) else {}
+    if change:
+        w.update(change)
+        try:
+            write_json(WHATSNEW_FILE, w)
+        except OSError:
+            pass
+    return w
+
+
 def whats_new():
     """True after an update, until someone taps Got it. The notes themselves are in js/notes.js."""
-    w = read_json(WHATSNEW_FILE)
-    return not isinstance(w, dict) or w.get("seen") != APP_VERSION
+    return _version_notes().get("seen") != APP_VERSION
 
 
 def whats_new_seen():
-    try:
-        write_json(WHATSNEW_FILE, {"seen": APP_VERSION})
-    except OSError:
-        pass
+    _version_notes(seen=APP_VERSION)
+
+
+def installed_at():
+    """When this version was installed: the first time it started, whichever way it got here."""
+    when = _version_notes().get("installed")
+    if not isinstance(when, dict) or when.get("version") != APP_VERSION:
+        when = {"version": APP_VERSION, "time": datetime.now().astimezone().isoformat(timespec="minutes")}
+        _version_notes(installed=when)
+    return when["time"]
 
 
 UPDATE_PATH = os.path.join(HERE, "update_state.json")  # an install still being tried out, and the last one that failed
@@ -3506,6 +3524,9 @@ class Handler(SimpleHTTPRequestHandler):
                 "people": [{"name": p["name"], "color": p["color"]} for p in get_people(cfg)],
                 "version": APP_VERSION,
                 "update_available": _update_state.get("available"),
+                "update_channel": update_channel(cfg),
+                "installed": installed_at(),
+                "checked": last_checked(),
                 "whats_new": whats_new(),
                 "dev_build": is_dev_build(),
                 "weather_alerts": cfg.get("weather_alerts", True) is not False,
@@ -3594,6 +3615,7 @@ def main():
     if not cfg.get("setup_complete"):
         whats_new_seen()  # nothing is new on a new tablet
     apply_timezone(cfg)
+    installed_at()
     port = int(cfg.get("port", 8765))
     server = ThreadingHTTPServer((cfg.get("host", "127.0.0.1"), port), Handler)
     url = f"http://localhost:{port}"

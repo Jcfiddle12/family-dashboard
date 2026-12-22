@@ -7,6 +7,7 @@ if(DEMO)Object.assign(cfg,{
   flights:{radius_miles:10,refresh_seconds:15,source:"online"},
   night_dim:{enabled:true,start:"22:30",end:"06:30"},
   calendar_refresh_minutes:10,
+  version:"1.4.2",update_channel:"live",installed:new Date(Date.now()-3*864e5).toISOString(),checked:"Checked 3:12 AM, you're up to date",
   filters:[{name:"Trips",color:"#4f8cff",emoji:"✈️"},{name:"Appointments",color:"#c2412d",emoji:"🏥"}]
 });
 /* ---------- demo data (used when opened as a file or with ?demo) ---------- */

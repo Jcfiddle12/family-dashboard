@@ -186,6 +186,7 @@ var I18N = (function () {
     "When nobody touches the screen, go back to this month after": "Cuando nadie toca la pantalla, volver a este mes después de",
     "Never": "Nunca", "Language": "Idioma", "Language / Idioma": "Idioma / Language",
     "Installing it moves this tablet off the Dev build.": "Al instalarla, esta tableta deja la versión de pruebas.",
+    "Live channel": "Canal estable", "Dev channel": "Canal de pruebas", "Dev build, Live channel": "Versión de pruebas, canal estable", "Not checked for updates yet": "Todavía no se han buscado actualizaciones",
     "You're on the newest version.": "Tienes la versión más reciente.", "Check again": "Revisar otra vez", "Install update": "Instalar actualización",
     "Tap again to install": "Toca otra vez para instalar", "Tap again to restore": "Toca otra vez para restaurar", "Installing...": "Instalando...",
    
@@ -321,6 +322,7 @@ var I18N = (function () {
     [/^City (\d)$/, "Ciudad $1"], [/^Spot (\d)$/, "Lugar $1"], [/^Step (\d) of (\d)$/, "Paso $1 de $2"],
     [/^Version (.+) didn't start, so version (.+) was put back$/, "La versión $1 no arrancó, así que se volvió a la versión $2"], [/^Backup from (.+)$/, "Respaldo del $1"],
     [/^Version (.+) is ready$/, "La versión $1 está lista"],
+    [/^Installed (.+)$/, "Instalada el $1"],
     [/^Checked (.+?), (?:(you're up to date)|(couldn't reach GitHub)|(no release has been published yet)|(Live )?([\d.]+) is ready( in Downloads)?)$/, function (_, when, ok, off, none, live, v, dl) {
       return "Última revisión: " + when + ", " + (ok ? "estás al día" : off ? "no se pudo conectar con GitHub" : none ? "todavía no se ha publicado ninguna versión" : "la versión " + (live ? "estable " : "") + v + " está lista" + (dl ? " en Descargas" : ""));
     }],
