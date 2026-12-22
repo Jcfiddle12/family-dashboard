@@ -66,6 +66,51 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       assert.strictEqual(await p.isDisabled('#next'), false);
       assert.deepStrictEqual(p.errors, []);
     }),
+    test('Settings saves what was typed on every screen', async () => {
+      const at = await new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const n = s.address().port; s.close(() => r(n)); }); });
+      const own = path.join(dir, 'own'); fs.mkdirSync(own);  // a dashboard of its own, because this changes its settings
+      for (const f of ['server.py', 'index.html', 'setup.html', 'js', 'css']) fs.cpSync(path.join(REPO, f), path.join(own, f), { recursive: true });
+      fs.writeFileSync(path.join(own, 'config.json'), JSON.stringify(Object.assign({}, cfg, { port: at, calendars: cfg.calendars.concat({ name: 'Work', color: '#4f8cff', ics: 'http://127.0.0.1:1/work.ics', person: 'Robin' }) })));
+      const app = spawn('python3', ['server.py', '--no-browser'], { cwd: own, stdio: 'ignore' }), url = `http://localhost:${at}`;
+      try {
+        for (let i = 0; i < 100; i++) { try { await fetch(url + '/api/config'); break; } catch (_) { await new Promise(r => setTimeout(r, 100)); } }
+        const p = await open(p => p.route(u => u.origin === url, r => r.continue()));
+        const on = async (section, fill) => {
+          await p.goto(url + '/setup?settings&section=' + section); await p.waitForSelector('#step h2');
+          await fill(); await p.click('#next'); await p.waitForSelector('.saved');
+          return JSON.parse(fs.readFileSync(path.join(own, 'config.json'), 'utf8'));
+        };
+        let c = await on('location', () => p.fill('#locName', 'Lake house'));
+        assert.strictEqual(c.location.name, 'Lake house');
+        c = await on('people', async () => {
+          await p.fill('[data-person-name="0"]', 'Chris'); await p.fill('[data-person-emails="0"]', 'chris@example.com');
+          await p.click('#addPerson'); await p.click('#addPerson'); await p.fill('[data-person-name="2"]', 'Sam');  // one left empty
+        });
+        assert.deepStrictEqual(c.people.map(x => [x.name, x.emails]), [['Chris', ['chris@example.com']], ['Sam', []]]);
+        assert.strictEqual(c.calendars[1].person, 'Chris', 'the calendar follows the new name');
+        await p.fill('[data-person-emails="1"]', 'sam@example.com');  // the same page again, without the empty row
+        await p.click('#next'); await p.waitForFunction(() => !document.getElementById('next').disabled && document.querySelector('.saved'));
+        c = JSON.parse(fs.readFileSync(path.join(own, 'config.json'), 'utf8'));
+        assert.deepStrictEqual(c.people.map(x => [x.name, x.emails]), [['Chris', ['chris@example.com']], ['Sam', ['sam@example.com']]]);
+        c = await on('calendars', async () => {
+          await p.click('#addCal'); await p.fill('[data-cal-name="2"]', 'School'); await p.fill('[data-cal-ics="2"]', 'https://example.com/s.ics');
+          await p.selectOption('[data-cal-person="2"]', 'Sam'); await p.check('[data-cal-quiet="1"]');
+        });
+        assert.deepStrictEqual(c.calendars.map(x => [x.name, x.person, !!x.quiet]), [['Family', undefined, false], ['Work', 'Chris', true], ['School', 'Sam', false]]);
+        c = await on('filters', async () => { await p.click('#addFilter'); await p.locator('[data-filter-name]').last().fill('Practice'); });
+        assert.deepStrictEqual(c.filters.map(x => x.name), ['Practice']);
+        c = await on('email', async () => { await p.check('#emOn'); await p.fill('#emUser', 'dash@example.com'); await p.fill('#emPass', 'not-a-real-one'); });
+        assert.deepStrictEqual([c.email_inbox.enabled, c.email_inbox.username, c.email_inbox.app_password], [true, 'dash@example.com', 'not-a-real-one']);
+        c = await on('screen', async () => { await p.uncheck('#mergeOn'); await p.uncheck('#alertsOn'); await p.fill('#nStart', '21:15'); await p.selectOption('#idleMin', '10'); });
+        assert.deepStrictEqual([c.merge_duplicates, c.weather_alerts, c.night_dim.start, c.idle_minutes], [false, false, '21:15', 10]);
+        // typed on one tab, saved from another
+        await p.goto(url + '/setup?settings&section=location'); await p.waitForSelector('#locName'); await p.fill('#locName', 'Cabin');
+        await p.click('[data-sec=people]'); await p.click('#next'); await p.waitForSelector('.saved');
+        c = JSON.parse(fs.readFileSync(path.join(own, 'config.json'), 'utf8'));
+        assert.deepStrictEqual([c.location.name, c.people.length, c.calendars.length], ['Cabin', 2, 3]);
+        assert.deepStrictEqual(p.errors, []);
+      } finally { app.kill(); }
+    }),
     ...['/', '/setup?settings'].map(url => test('a font server that hangs does not hold up ' + url, async () => {
       const p = await open(p => p.route(/fonts\.googleapis/, () => { })); // never answers
       const began = Date.now(); await p.goto(HOME + url, { waitUntil: 'commit' });
@@ -79,6 +124,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     }),
     test('the Settings gear matches the buttons next to it, day and night', async () => {
       const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
+      await p.addStyleTag({ content: '*{transition:none!important}' });  // or the colors are read halfway through changing
       const seen = [];
       for (const mode of ['light', 'dark']) {
         const [gear, next] = await p.evaluate(m => { themeMode = m; applyTheme(); return ['setBtn', 'bugBtn'].map(id => getComputedStyle(document.getElementById(id)).color); }, mode);

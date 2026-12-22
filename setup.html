@@ -391,14 +391,17 @@ const VIEWS = {
 
 /* ---------- read inputs back into state before leaving a step ---------- */
 function collect() {
-  const name = STEPS[step];
+  const name = SETTINGS ? section : STEPS[step];
   if (name === 'location' && $('locName')) S.location.name = $('locName').value.trim() || S.location.name;
   if (name === 'people') {
+    const renamed = Object.create(null);
     S.people.forEach((p, i) => {
-      const n = document.querySelector(`[data-person-name="${i}"]`), m = document.querySelector(`[data-person-emails="${i}"]`);
+      const n = document.querySelector(`[data-person-name="${i}"]`), m = document.querySelector(`[data-person-emails="${i}"]`), was = p.name;
       if (n) p.name = n.value.trim();
+      if (was && p.name && p.name !== was) renamed[was] = p.name;
       if (m) p.emails = m.value.split(/[,\s;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
     });
+    S.calendars.forEach(c => { if (renamed[c.person]) c.person = renamed[c.person]; });  // still theirs under the new name
   }
   if (name === 'calendars') {
     S.calendars.forEach((c, i) => {
@@ -437,7 +440,7 @@ function collect() {
 
 /* ---------- checks before moving on ---------- */
 function problems() {
-  const name = STEPS[step];
+  const name = SETTINGS ? section : STEPS[step];
   if (name === 'location' && (!S.location || S.location.lat == null)) return 'Pick a location first.';
   if (name === 'people') {
     const named = S.people.filter(p => p.name);
@@ -495,6 +498,7 @@ function collectSettings() {
 async function saveSettings() {
   collectSettings();
   const p = problems(); if (p) { showErr(p); return; }
+  drawSettings();  // empty rows are gone now, so the page has to match again
   if (section === 'widgets' && B) {
     const lay = B.layout.filter(Boolean);
     if (new Set(lay).size !== lay.length) { showErr('Each widget can only be in one spot.'); return; }
