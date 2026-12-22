@@ -3,6 +3,14 @@
 Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
 
 ## 1.4.2 (Dev, Dec 27, 2026)
+- Overlap warnings: when one person has two events at the same time, both get a small warning mark, and tapping one shows what it overlaps with. All-day, quiet and Everyone events don't count. Turn it off in Settings, Screen.
+- Settings keeps everything you change. On the Home, People, Calendars, Filters, Email and Screen pages, Save changes used to say Saved without keeping what you had typed or switched. If something you changed there went missing, please set it once more.
+- Export and import settings: everything you have set up in one file, to move to another device or keep a copy. In Settings, Updates and backups, and on the first page of setup on a new device. Keep the file private; it holds your calendar links and the email app password.
+- Undo after All off puts back exactly the lights that were on, at the same brightness and color.
+- Low battery: the health light says when a Hue sensor or switch is at 15% or less.
+- Hold the clock to see the version, the update channel, when it was installed and when it last checked for updates.
+- Settings, Updates and backups shows when the dashboard last checked for updates and what it found, and has a log of what it has been doing.
+- Updates copy exactly the files each build lists, so later builds can bring new folders.
 - The What's new popup now shows after every update, however it was installed: from Settings, overnight, or by hand from a zip. Each build carries its own patch notes. A brand-new tablet no longer gets it.
 - Right after an update or restart, the dashboard and Settings wait for the program to answer. They used to show a sample family instead, which looked like your own people and events were gone.
 - Your data is safer: a damaged file is replaced with your newest backup instead of starting empty, unzipping a new version over the app folder keeps your settings, and every update makes a backup first. The health light says when a backup was used.
@@ -16,7 +24,6 @@ Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` 
 - Overnight and Downloads installs skip the retired 1.5 build.
 - The dashboard loads less when it opens: the sample family and the code for problem reports only load when they're needed.
 - The Settings gear matches the buttons next to it. It was dark blue and hard to see in night mode.
-- (Overlap warnings and the small updates: added by the Sunday build.)
 
 ## 1.4.1 (Dev, Dec 20, 2026)
 - Patch notes: when an update is waiting, Settings, Updates and backups shows what's new in it before you install.

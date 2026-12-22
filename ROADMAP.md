@@ -5,7 +5,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | Dev build | Date | Item | Status |
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
-| 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | In progress on next (popup fix and the bug fixes below done; overlap warnings and the 7 small updates to build) |
+| 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | Ready on next |
 | 1.4.3 | Sun Jan 3 | Text size, evening dimming, morning briefing (optional) + birthdays and anniversaries + the rest of the tests in the repo | Planned |
 | 2.0 | Sun Jan 10 | v2.0: Widget modules + resize by dragging sides and corners (resizing steps 1 and 2) | Planned |
 | 2.0.1 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
@@ -49,16 +49,17 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 - Done when: unplugging the network or breaking a calendar link turns the light amber within a few minutes, and it clears by itself when fixed.
 
 ### 1.4.2: Overlap warnings + small updates
-- When one person has two timed events at the same time, both get a small warning mark in day view and the day gets a mark in month view. Tapping either event shows "Overlaps with ...".
+- **Overlap warnings (done):** when one person has two timed events at the same time, both get a small warning mark in day view and the day gets a mark in month view. Tapping either event shows "Overlaps with ...".
 - Ignores all-day events, quiet calendars, Everyone events, and duplicates that are already merged into one.
 - On by default; a switch in Settings, Screen turns it off.
 - Done when: two overlapping events for the same person show the mark, and the same times for two different people don't.
 
 - **Bug fixes from the Dec 21 review (done):** repeating events and time zones, damaged or replaced data files, backups, email checks, a test run before each install with a way back, startup without the sample family, other websites kept out, the build's channel stamped by make_release.py. Tests for all of it are in `tests/` (`python3 -m unittest discover tests` and `node tests/test_browser.js`); run them before every release.
+- **Settings saving fix (done, found Dec 22):** since 1.4, Save changes on the Home, People, Calendars, Filters, Email and Screen pages said Saved but dropped what was typed. The Live 1.4 build still has this until 1.4.2 or newer goes to Live.
 - **What's new popup fix (done):** each build carries its patch notes in js/notes.js, so the popup shows once after any install.
-- **Simplifications from the Dec 21 review (done):** one What's new system instead of two; the sample data moved from js/data.js to js/demo.js, which loads only on the sample page (a new call in js/data.js needs a sample answer there); the QR code library loads with the first problem report; unused code removed; make_release.py puts only the files in its FILES list in the zip, so a new kind of file has to be added there.
+- **Simplifications from the Dec 21 review (done):** one What's new system instead of two; the sample data moved from js/data.js to js/demo.js, which loads only on the sample page (a new call in js/data.js needs a sample answer there); the QR code library loads with the first problem report; unused code removed; make_release.py puts only the files in its FILES list in the zip, so a new kind of file or a new folder has to be added there.
 
-Small updates approved by JC on Dec 20, 2026 (all still to build):
+Small updates approved by JC on Dec 20, 2026 (all done):
 - **Undo for All off:** the toast after All off gets an Undo. Undo puts back exactly the lights that were on, at their brightness and color, using a snapshot taken just before All off.
   - Done when: All off, then Undo within the toast's time, restores every light as it was; lights that were already off stay off.
 - **Last checked time:** Settings, Updates and backups shows when the dashboard last checked GitHub and what it found ("Checked 9:41 PM, you're up to date", "Checked 9:41 PM, 1.4.3 is ready", "Checked 9:41 PM, couldn't reach GitHub").

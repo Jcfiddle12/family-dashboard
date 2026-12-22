@@ -119,6 +119,9 @@ Your own look   Tap an event to give it a color and emoji on this screen
 Undo            Most changes show an Undo button for a few seconds.
 Duplicates      An event on more than one calendar shows once, with a dot
                 per calendar (Settings, Screen to turn off).
+Overlaps        Two timed events for one person at the same time get a small
+                warning mark; tap one to see what it overlaps with (Settings,
+                Screen to turn off).
 Travel days     Events over more than one full day show as one bar.
 Weather alerts  National Weather Service warnings show above the calendar.
 Snap back       After a few minutes untouched, the screen returns to this
@@ -161,8 +164,9 @@ Sensors: motion sensors show recent motion, temperature and battery; tap
 one to turn it on or off (while off, its motion automations don't run).
 Switches show when they were last used and their battery; change what
 their buttons do in the Hue app. Hold any sensor for details.
-When every light is off, All off becomes All on (each light comes back
-at its last brightness and color).
+All off shows an Undo for a few seconds, which puts back exactly the lights
+that were on. When every light is off, All off becomes All on (each light
+comes back at its last brightness and color).
 Tip: give the bridge and the tablet fixed addresses in your router.
 
 
@@ -187,7 +191,9 @@ Updates   The dashboard checks GitHub once a day
           or turn on Install updates overnight (3 to 5 AM, after a backup; it
           checks again at 3 AM, so new Dev builds from Sunday midnight install
           that night).
-          After an update, a popup shows what changed.
+          After an update, a popup shows what changed. Hold the clock to
+          see the version, the channel, when it was installed and when it
+          last checked.
           Update channel: Live (stable, the live branch) or Dev (test
           builds, the dev branch). Dev also takes a Live build if it is
           newer. Switch to Live goes back to the stable version.
@@ -204,15 +210,26 @@ Backups   Every night after 3 AM your settings, Family calendar, widgets
           and on-screen changes are backed up; three weeks are kept. Back
           up now and Restore are in Settings, Updates and backups. If a
           file gets damaged, the newest backup is used by itself.
+Export    Settings, Updates and backups, Export settings puts everything
+          you have set up in one file in Downloads: settings, people,
+          calendars, filters, widgets, card colors, the Family calendar and
+          on-screen changes. On another device, copy the file to its
+          Downloads folder and tap Import, on the first page of setup or in
+          the same place in Settings. An import replaces what is on that
+          device, after a backup. Keep the file private: it holds your
+          calendar links and the email app password.
 Health    An amber dot on the toolbar means something has stopped working
           for more than a minute: a calendar, email, weather, flights, the
-          Hue Bridge or the update check. Tap it to see what, since when and
+          Hue Bridge or the update check, or that a Hue sensor's battery is
+          low. Tap it to see what, since when and
           what to try. It goes away by itself once things work again.
 Problems  On Dev builds a bug button sits on the toolbar. Say what went
           wrong and tap Make report; scan the QR code with your phone and a
           GitHub issue opens already filled in. Names, links and email
           addresses are taken out first, and a copy is kept on the tablet
           (bug_reports.json). Live builds don't have the button.
+Log       Settings, Updates and backups shows what the dashboard has been
+          doing since it last started, without passwords or private links.
 Restart   The dashboard restarts itself if it ever stops, and the page
           reconnects on its own. Settings also has Restart now.
 
@@ -228,9 +245,9 @@ The last forecast is kept for 12 hours.
 
 PRIVACY
 -------
-config.json holds your private calendar links and the email app password.
-Don't share it. The dashboard only listens on this device unless you change
-"host", and the browser can't download config.json or the Family calendar
-file from it. Other websites can't reach it either. If you open the
-dashboard by a name of your own, like dash.example.com, add that name to
-config.json:  "allowed_hosts": ["dash.example.com"]
+config.json holds your private calendar links and the email app password,
+and so does a settings file you export. Don't share them. The dashboard
+only listens on this device unless you change "host", and the browser can't
+download config.json or the Family calendar file from it. Other websites
+can't reach it either. If you open the dashboard by a name of your own,
+like dash.example.com, add that name to config.json:  "allowed_hosts": ["dash.example.com"]
