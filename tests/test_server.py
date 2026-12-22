@@ -566,6 +566,77 @@ class Release(Case):
         self.assertIn("config.json", done.stderr)
 
 
+class Export(Case):
+    def setUp(self):
+        super().setUp()
+        for name, data in DATA.items():
+            put(self.dir, name, data)
+        self.downloads = os.path.join(self.dir, "Downloads")
+        os.mkdir(self.downloads)
+        self.s.downloads_folders = lambda: [self.downloads, self.downloads + os.sep]  # one folder by two names, like on Android
+        self.s.try_out = mock.Mock()
+
+    def state(self):
+        return {n: get(self.dir, n) for n in self.s.EXPORT_FILES}, os.listdir(self.s.BACKUP_DIR) if os.path.isdir(self.s.BACKUP_DIR) else []
+
+    def test_everything_goes_along(self):
+        s, name = self.s, self.s.export_to_downloads()
+        self.assertEqual(os.listdir(self.downloads), [name])
+        self.assertEqual([x["name"] for x in s.list_exports()], [name])
+        data = get(self.downloads, name)
+        self.assertEqual(data["files"], dict(DATA, **{"config.json": SETUP}))
+        # a device of its own, already set up differently
+        put(self.dir, "config.json", {"setup_complete": True, "port": 9000, "host": "0.0.0.0", "people": [], "language": "en", "auto_update": True})
+        put(self.dir, "board.json", {"layout": ["clock"]})
+        os.remove(os.path.join(self.dir, "overrides.json"))
+        self.assertEqual(s.import_settings(data), {"ok": True})
+        want = {k: v for k, v in SETUP.items() if k != "open_browser"}
+        self.assertEqual(get(self.dir, "config.json"), dict(want, port=9000, host="0.0.0.0"))
+        self.assertEqual(get(self.dir, "config.backup.json"), get(self.dir, "config.json"))
+        for n, d in DATA.items():
+            self.assertEqual(get(self.dir, n), d)
+        backup = [b for b in os.listdir(s.BACKUP_DIR) if "before-import" in b]
+        with zipfile.ZipFile(os.path.join(s.BACKUP_DIR, backup[0])) as z:
+            self.assertEqual(json.loads(z.read("board.json").decode()), {"layout": ["clock"]})
+        self.assertTrue(s.schedule_restart.called)
+
+    def test_never_opens_the_dashboard_to_the_network(self):
+        data = self.s.export_settings()
+        data["files"]["config.json"].update(host="0.0.0.0", port=1, allow_remote_setup=True, allowed_hosts=["example.com"])
+        self.s.import_settings(data)
+        self.assertEqual(get(self.dir, "config.json"), SETUP)
+
+    def test_a_wrong_or_damaged_file_changes_nothing(self):
+        s, before = self.s, self.state()
+        good = json.dumps(s.export_settings())
+
+        def changed(change):
+            data = json.loads(good)
+            change(data["files"])
+            return data
+        for bad in (None, [], "x", {}, {"app": "Something else", "files": {}}, dict(json.loads(good), files=[]), SETUP):
+            with self.assertRaisesRegex(ValueError, "isn't a settings file", msg=repr(bad)[:60]):
+                s.import_settings(bad)
+        with self.assertRaisesRegex(ValueError, "newer version"):
+            s.import_settings(dict(json.loads(good), format=2))
+        for change in (lambda f: f.pop("board.json"), lambda f: f.update({"overrides.json": []}), lambda f: f["config.json"].update(people="Alex"),
+                       lambda f: f["config.json"].update(calendars=["x"]), lambda f: f["config.json"].update(timezone=5), lambda f: f["config.json"].update(setup_complete=False),
+                       lambda f: f["family_calendar.json"]["events"].append({"id": "x"}), lambda f: f["overrides.json"].update({"card|clock": "red"}),
+                       lambda f: f["board.json"].update(layout={"0": "clock"})):
+            with self.assertRaisesRegex(ValueError, "damaged"):
+                s.import_settings(changed(change))
+        s.try_out.side_effect = ValueError("The update didn't work in a test run")
+        with self.assertRaisesRegex(ValueError, "couldn't start with those settings"):
+            s.import_settings(json.loads(good))
+        self.assertEqual(self.state(), before)
+        self.assertFalse(s.schedule_restart.called)
+
+    def test_no_downloads_folder(self):
+        self.s.downloads_folders = lambda: []
+        self.assertIsNone(self.s.export_to_downloads())
+        self.assertEqual(self.s.list_exports(), [])
+
+
 class WhatsNew(Case):
     def test_once_after_each_update(self):
         s, path = self.s, os.path.join(self.dir, "whatsnew.json")
@@ -633,7 +704,8 @@ class Running(unittest.TestCase):
         def keep_running():
             with open(os.path.join(self.tmp, "log"), "w") as log:
                 while not self.stop:
-                    self.proc = subprocess.Popen([sys.executable, "server.py", "--no-browser"], cwd=self.app, stdout=log, stderr=log)
+                    self.proc = subprocess.Popen([sys.executable, "server.py", "--no-browser"], cwd=self.app, stdout=log, stderr=log,
+                                                 env=dict(os.environ, HOME=self.tmp, USERPROFILE=self.tmp))  # its own Downloads folder
                     self.proc.wait()
                     time.sleep(0.2)
         t = threading.Thread(target=keep_running)
@@ -643,6 +715,7 @@ class Running(unittest.TestCase):
             self.stop = True
             self.proc.kill()
             t.join()
+        self.end = end
         self.addCleanup(end)
         self.wait_for(None)
 
@@ -732,6 +805,39 @@ class Running(unittest.TestCase):
         with open(os.path.join(self.app, "lib", "test.py")) as f:
             self.assertEqual(f.read(), "NAME = 'from lib'\n")
         self.assertIn("lib/test.py", get(self.app, "files.json"))
+
+    def test_moving_to_another_device(self):
+        os.mkdir(os.path.join(self.tmp, "Downloads"))
+        self.install(REPO, "")
+        self.run_app()
+        status, answer = self.call("POST", "/api/backups/export", {})
+        self.assertEqual(status, 200)
+        name = answer["saved"]
+        self.assertEqual(self.call("GET", "/api/backups/export")[1]["files"], get(os.path.join(self.tmp, "Downloads"), name)["files"])
+        self.end()
+        # a fresh install, with the file brought over
+        old, self.app, self.stop = self.cfg, os.path.join(self.tmp, "fresh"), False
+        shutil.copytree(REPO, self.app)
+        blank = dict(get(REPO, "config.json"), port=self.port)
+        put(self.app, "config.json", blank)
+        self.run_app()
+        self.assertFalse(self.call("GET", "/api/config")[1]["setup_complete"])
+        self.assertEqual([x["name"] for x in self.call("GET", "/api/backups")[1]["exports"]], [name])
+        self.assertEqual(self.call("POST", "/api/backups/import", {"name": "../fresh/config.json"})[0], 400)
+        broken = dict(get(os.path.join(self.tmp, "Downloads"), name))
+        broken["files"] = dict(broken["files"], **{"config.json": dict(old, idle_minutes="soon")})  # looks right, but the dashboard can't use it
+        status, answer = self.call("POST", "/api/backups/import", {"data": broken})
+        self.assertEqual((status, answer["error"][:33]), (400, "The dashboard couldn't start with"))
+        self.assertFalse(self.call("GET", "/api/config")[1]["setup_complete"])
+        self.assertEqual(self.call("POST", "/api/backups/import", {"name": name}), (200, {"ok": True}))
+        time.sleep(1.5)
+        self.wait_for(None)
+        self.cfg = dict({k: v for k, v in old.items() if k != "open_browser"}, port=self.port, host=blank["host"], open_browser=blank["open_browser"])
+        self.check_kept()
+        got = self.call("GET", "/api/config")[1]
+        self.assertTrue(got["setup_complete"])
+        self.assertFalse(got["whats_new"])
+        self.assertEqual([c["name"] for c in got["calendars"]], ["Our Family", "Alex Work"])
 
     def refuses(self, **how):
         self.install(REPO, self.serve(build(os.path.join(self.tmp, "new"), "9.9.9", **how)))

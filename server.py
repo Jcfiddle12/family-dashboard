@@ -10,6 +10,7 @@ Then open http://localhost:8765 (it opens automatically by default).
 """
 
 import copy
+import http.client
 import json
 import math
 import os
@@ -2524,6 +2525,106 @@ def restore_backup(name):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------------------
+# Export and import: everything the family set up, as one file for another device
+# ---------------------------------------------------------------------------
+EXPORT_FILES = {  # what is in each file, so that a damaged export is never imported
+    "config.json": {"timezone": str, "language": str, "location": dict, "people": [dict], "calendars": [dict], "filters": [dict],
+                    "email_inbox": dict, "flights": dict, "night_dim": dict, "hue": dict},
+    "family_calendar.json": {"events": [dict], "inbox_log": [dict]},
+    "overrides.json": {"*": dict},  # every entry
+    "board.json": {"layout": [str], "note": dict, "meals": dict, "meal_recent": [dict], "countdown": dict, "world": [dict]},
+}
+# how this one device is reached; an import leaves these alone
+DEVICE_SETTINGS = ("port", "host", "open_browser", "allow_remote_setup", "allowed_hosts")
+
+
+def export_settings():
+    return {"app": "Family Dashboard", "format": 1, "version": APP_VERSION, "made": datetime.now().astimezone().isoformat(timespec="minutes"),
+            "files": {name: read_data(os.path.join(HERE, name)) for name in EXPORT_FILES}}
+
+
+def export_name():
+    return "Family Dashboard settings %s.json" % datetime.now().strftime("%Y-%m-%d-%H%M")
+
+
+def export_to_downloads():
+    """Puts the export in this device's Downloads folder. Returns its name, or None if there is no such folder."""
+    data, name = export_settings(), export_name()
+    for d in downloads_folders():
+        try:
+            write_json(os.path.join(d, name), data)
+        except OSError:
+            continue
+        _log("Settings exported to Downloads")
+        return name
+    return None
+
+
+def list_exports():
+    """Exports waiting in Downloads, the newest first: [{"name", "time", "path"}]."""
+    import glob
+    found = {}
+    for d in downloads_folders():
+        for p in glob.glob(os.path.join(d, "Family?Dashboard?settings*.json")):
+            try:
+                found.setdefault(os.path.basename(p), (os.path.getmtime(p), p))
+            except OSError:
+                continue
+    return [{"name": n, "time": datetime.fromtimestamp(t).astimezone().isoformat(timespec="minutes"), "path": p}
+            for n, (t, p) in sorted(found.items(), key=lambda f: f[1][0], reverse=True)][:5]
+
+
+def check_export(data):
+    """The files in an export. Raises ValueError if it isn't one, or if anything in it is damaged."""
+    if not isinstance(data, dict) or data.get("app") != "Family Dashboard" or not isinstance(data.get("files"), dict):
+        raise ValueError("That isn't a settings file from this dashboard.")
+    if data.get("format") != 1:
+        raise ValueError("That file is from a newer version. Update this dashboard first, then import it.")
+
+    def fits(v, kind):
+        return isinstance(v, list) and all(isinstance(x, kind[0]) for x in v) if isinstance(kind, list) else isinstance(v, kind)
+    wrong, files = [], data["files"]
+    for name, shape in EXPORT_FILES.items():
+        if not isinstance(files.get(name), dict):
+            wrong.append(name)
+            continue
+        kinds = {key: shape.get(key) or shape.get("*") for key in files[name]}
+        wrong += ["%s, %s" % (name, key) for key, kind in kinds.items() if kind and not fits(files[name][key], kind)]
+    if not wrong:
+        wrong += ["an event" for e in files["family_calendar.json"].get("events", []) if not all(isinstance(e.get(k), str) for k in ("id", "title", "start", "end"))]
+        wrong += [] if files["config.json"].get("setup_complete") else ["setup was never finished"]
+    if wrong:
+        _log("Import refused, something is wrong with: " + "; ".join(wrong[:3])[:200])
+        raise ValueError("That settings file is damaged, so nothing was changed.")
+    return {name: files[name] for name in EXPORT_FILES}
+
+
+def import_settings(data):
+    """Replaces what is set up on this device with an export, after a backup, and restarts."""
+    files = check_export(data)
+    own = load_config()
+    cfg = {k: v for k, v in files["config.json"].items() if k not in DEVICE_SETTINGS}
+    cfg.update({k: own[k] for k in DEVICE_SETTINGS if k in own})
+    program = {}
+    for rel in _code_paths():
+        with open(os.path.join(HERE, *rel.split("/")), "rb") as f:
+            program[rel] = f.read()
+    try:
+        try_out(program, APP_VERSION, cfg, data=files)
+    except ValueError:
+        raise ValueError("The dashboard couldn't start with those settings, so nothing was changed.")
+    backup_now("before-import")
+    with _family_lock, _ov_lock, _board_lock:
+        for name in EXPORT_FILES:
+            if name != "config.json":
+                write_json(os.path.join(HERE, name), files[name], indent=2)
+    write_config(cfg)  # last, so an import cut short by a power failure isn't taken for a finished one
+    _log("Settings imported from an export made by version %s" % str(data.get("version"))[:12])
+    schedule_restart()
+    return {"ok": True}
+
+
 _update_state = {"checked": 0, "available": None, "installing": False, "tries": ("", 0), "last": None}
 
 
@@ -2604,11 +2705,16 @@ def _zip_version(data):
 RETIRED = {"1.5"}  # an early Dev build whose number is higher than the builds that replaced it
 
 
+def downloads_folders():
+    """Android's Downloads folder goes by the first three names, depending on the tablet."""
+    names = [os.path.expanduser("~/storage/downloads"), "/sdcard/Download", "/storage/emulated/0/Download", os.path.expanduser("~/Downloads")]
+    return [d for d in names if os.path.isdir(d)]
+
+
 def _download_candidates():
     import glob
-    dirs = [os.path.expanduser("~/storage/downloads"), "/sdcard/Download", "/storage/emulated/0/Download", os.path.expanduser("~/Downloads")]
     found = []
-    for d in dirs:
+    for d in downloads_folders():
         for pat in ("Family Dashboard*.zip", "Family.Dashboard*.zip", "Family-Dashboard*.zip", "family-dashboard*.zip"):
             for p in glob.glob(os.path.join(d, pat)):
                 found.append(p)
@@ -2836,9 +2942,9 @@ def _write_code(files):
         os.replace(dest + ".new", dest)
 
 
-def try_out(files, version, cfg, wait=60):
-    """Starts a new version in a folder of its own, with a copy of the family's data, and opens its
-    pages. Raises ValueError if anything is wrong. The version that's running isn't touched."""
+def try_out(files, version, cfg, wait=60, data=None):
+    """Starts a new version in a folder of its own, with a copy of the family's data (or the data given),
+    and opens its pages. Raises ValueError if anything is wrong. The version that's running isn't touched."""
     import socket
     import subprocess
     import tempfile
@@ -2855,7 +2961,11 @@ def try_out(files, version, cfg, wait=60):
             with open(dest, "wb") as out:
                 out.write(content)
         for name in DATA_FILES:
-            if name != "config.json" and os.path.exists(os.path.join(HERE, name)):
+            if name == "config.json":
+                continue
+            if data is not None:
+                write_json(os.path.join(folder, name), data.get(name, {}))
+            elif os.path.exists(os.path.join(HERE, name)):
                 shutil.copyfile(os.path.join(HERE, name), os.path.join(folder, name))
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -2885,6 +2995,9 @@ def try_out(files, version, cfg, wait=60):
                 break
             try:
                 got = json.loads(fetch("/api/config").decode("utf-8"))
+            except (urllib.error.HTTPError, http.client.RemoteDisconnected) as e:  # it runs, but can't use these settings
+                problem = str(e)
+                break
             except (OSError, ValueError):
                 time.sleep(0.5)
                 continue
@@ -3351,6 +3464,9 @@ HOME_NAME_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$|\.(local|localhost|lan|home|
 STATIC_RE = re.compile(r"/(css|js)/[a-z0-9\-]+\.(css|js)")
 
 
+LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")  # this device itself
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)
@@ -3373,9 +3489,9 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def read_json_body(self):
+    def read_json_body(self, limit=2_000_000):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 2_000_000:
+        if n > limit:
             raise ValueError("too large")
         return json.loads(self.rfile.read(n) or b"{}")
 
@@ -3390,7 +3506,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def is_local(self, cfg):
         """Setup pages show private links and passwords, so only this device may open them."""
-        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or bool(cfg.get("allow_remote_setup"))
+        return self.client_address[0] in LOOPBACK or bool(cfg.get("allow_remote_setup"))
 
     def refused(self):
         """Pages from other websites open in the same browser can't read or change the dashboard. Its own
@@ -3420,7 +3536,8 @@ class Handler(SimpleHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         try:
             cfg = load_config()
-            body = self.read_json_body()
+            # years of Family events can make an export large
+            body = self.read_json_body(20_000_000) if path == "/api/backups/import" and self.is_local(cfg) else self.read_json_body()
         except Exception as e:
             return self.send_json({"error": f"Bad request: {e}"}, 400)
         if self.blocked(path, cfg):
@@ -3461,7 +3578,7 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/whatsnew/seen":
             whats_new_seen()
             return self.send_json({"ok": True})
-        if path in ("/api/update", "/api/backups", "/api/backups/restore", "/api/restart"):
+        if path in ("/api/update", "/api/backups", "/api/backups/restore", "/api/backups/export", "/api/backups/import", "/api/restart"):
             try:
                 if path == "/api/update":
                     return self.send_json(apply_update(cfg))
@@ -3469,6 +3586,18 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json({"ok": True, "name": backup_now(), "backups": list_backups()})
                 if path == "/api/backups/restore":
                     return self.send_json(restore_backup(body.get("name")))
+                if path == "/api/backups/export":
+                    # someone using Settings from another computer gets the file there instead
+                    here = self.client_address[0] in LOOPBACK
+                    return self.send_json({"ok": True, "saved": export_to_downloads() if here else None})
+                if path == "/api/backups/import":
+                    data = body.get("data")
+                    if body.get("name"):
+                        waiting = [x["path"] for x in list_exports() if x["name"] == body["name"]]
+                        if not waiting:
+                            raise ValueError("That file isn't in Downloads any more.")
+                        data = read_json(waiting[0])
+                    return self.send_json(import_settings(data))
                 schedule_restart()
                 return self.send_json({"ok": True})
             except Exception as e:
@@ -3627,7 +3756,18 @@ class Handler(SimpleHTTPRequestHandler):
                 info = check_update(cfg)
                 _update_state.update(checked=time.time(), available=None if info.get("downgrade") else info.get("available"))
                 return self.send_json(info)
-            return self.send_json({"backups": list_backups(), "version": APP_VERSION})
+            return self.send_json({"backups": list_backups(), "version": APP_VERSION,
+                                   "exports": [{"name": x["name"], "time": x["time"]} for x in list_exports()]})
+        if parsed.path == "/api/backups/export":
+            body = json.dumps(export_settings(), indent=1).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Disposition", 'attachment; filename="%s"' % export_name())
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if parsed.path == "/api/health":
             return self.send_json({"problems": health_list()})
         if parsed.path == "/api/hue":

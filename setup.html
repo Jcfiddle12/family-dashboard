@@ -178,6 +178,8 @@ const api = {
   backups: () => DEMO ? Promise.resolve({ version: '1.4.2', backups: [{ name: 'backup-2026-12-18.zip', time: new Date(Date.now() - 16 * 36e5).toISOString() }, { name: 'backup-2026-12-17.zip', time: new Date(Date.now() - 40 * 36e5).toISOString() }] }) : getJSON('/api/backups'),
   backupNow: () => DEMO ? Promise.resolve({ ok: true, backups: [{ name: 'backup-now-120000.zip', time: new Date().toISOString() }] }) : post('/api/backups', {}),
   restore: name => DEMO ? Promise.resolve({ ok: true }) : post('/api/backups/restore', { name }),
+  exportSettings: () => DEMO ? Promise.resolve({ ok: false, error: 'Nothing to export in sample mode.' }) : post('/api/backups/export', {}),
+  importSettings: b => DEMO ? Promise.resolve({ ok: false, error: 'Nothing can be imported in sample mode.' }) : post('/api/backups/import', b),
   restart: () => DEMO ? Promise.resolve({ ok: true }) : post('/api/restart', {})
 };
 
@@ -202,7 +204,9 @@ const VIEWS = {
       <li>Forwarding emails to the Family calendar (optional)</li>
       <li>Screen and night mode</li>
     </ol>
-    <p class="lead" style="margin-top:18px">Takes about 10 minutes. Having your phone nearby helps for copying calendar links.</p>`,
+    <p class="lead" style="margin-top:18px">Takes about 10 minutes. Having your phone nearby helps for copying calendar links.</p>
+    ${firstRun ? `<details id="moving" ${picked || movingOpen ? 'open' : ''}><summary>Moving from another device? Import its settings</summary>
+      <p class="lead" style="margin:0 0 8px">On the old device, open Settings, Updates and backups and tap Export settings. Then bring the file here.</p>${importHTML()}<div style="height:12px"></div></details>` : ''}`,
 
   location: () => `
     <h2>Where is home?</h2>
@@ -368,6 +372,11 @@ const VIEWS = {
     <p class="lead" style="margin-bottom:8px">Your settings, Family calendar, widgets and on-screen changes are backed up every night. The last three weeks are kept.</p>
     <div class="row" style="margin-bottom:8px"><button class="btn" type="button" id="bkNow" style="flex:0 0 auto">Back up now</button><div class="msg" id="bkMsg" style="margin:0;align-self:center"></div></div>
     ${bks.length ? bks.slice(0, 12).map(b => `<div class="bk"><span>${esc(fmtBk(b))}</span><button class="btn small ghost" type="button" data-restore="${esc(b.name)}">Restore</button></div>`).join('') : '<p class="lead">No backups yet. The first one is made tonight.</p>'}
+    <h2 style="font-size:24px;margin-top:26px">Export and import</h2>
+    <p class="lead" style="margin-bottom:8px">Moves everything to another device, or keeps a copy somewhere else: settings, people, calendars, filters, widgets, card colors, the Family calendar and on-screen changes, in one file.</p>
+    <div class="row" style="margin-bottom:4px"><button class="btn" type="button" id="expBtn" style="flex:0 0 auto">Export settings</button><div class="msg" id="expMsg" style="margin:0;align-self:center"></div></div>
+    <div class="quiet-note"><b>Keep the file private.</b> <span>It holds your private calendar links and the email app password.</span></div>
+    <div style="font-weight:600;margin-top:18px">Import settings</div>${importHTML()}
     <h2 style="font-size:24px;margin-top:26px">Restart</h2>
     <div class="sysrow"><div class="grow">Restart the dashboard program. It also restarts on its own if it ever stops.</div><button class="btn" type="button" id="restartBtn">Restart now</button></div>`;
   },
@@ -390,6 +399,29 @@ const VIEWS = {
     <div id="saveErr"></div>`;
   }
 };
+
+/* ---------- export and import ---------- */
+let importing = false, picked = null;  // an export chosen with the file button: { name, data }
+const importHTML = () => {
+  const waiting = (BK && BK.exports) || [];
+  return `
+    ${picked ? `<div class="bk"><span data-notr>${esc(picked.name)}</span><button class="btn small primary" type="button" data-import="" ${importing ? 'disabled' : ''}>Import</button></div>` : ''}
+    ${waiting.map(x => `<div class="bk"><span><span data-notr>${esc(x.name)}</span><small class="hint" style="margin:0">In Downloads</small></span><button class="btn small ghost" type="button" data-import="${esc(x.name)}" ${importing ? 'disabled' : ''}>Import</button></div>`).join('')}
+    <div class="row" style="margin-top:8px"><button class="btn" type="button" id="impPick" style="flex:0 0 auto">Choose a file</button><input type="file" id="impFile" accept=".json,application/json" hidden><div class="msg" id="impMsg" style="margin:0;align-self:center"></div></div>
+    <small class="hint">Exports in this device's Downloads folder show here by themselves. Importing replaces what is set up on this device, after a backup, and restarts the dashboard.</small>`;
+};
+async function runImport(btn) {
+  if (!confirmTap(btn, 'Tap again to replace everything')) return;
+  const name = btn.dataset.import, busy = on => { importing = on; document.querySelectorAll('[data-import]').forEach(b => { b.disabled = on; }); };
+  busy(true); msg($('impMsg'), 'Checking the file...');
+  try {
+    const r = await api.importSettings(name ? { name } : { data: picked.data });
+    if (!r.ok) throw new Error(r.error || 'The import failed.');
+    waitForRestart('Importing the settings', '/');
+  } catch (err) {
+    busy(false); if ($('impMsg')) msg($('impMsg'), err.message, false);
+  }
+}
 
 /* ---------- read inputs back into state before leaving a step ---------- */
 function collect() {
@@ -476,15 +508,25 @@ function problems() {
 
 /* ---------- settings mode ---------- */
 const SECTIONS = [['location', 'Home'], ['people', 'People'], ['calendars', 'Calendars'], ['filters', 'Filters'], ['widgets', 'Widgets'], ['lights', 'Lights'], ['email', 'Email'], ['screen', 'Screen'], ['system', 'Updates and backups']];
-let SETTINGS = false, section = 'location', B = null, H = null, U = null, BK = null, asked = false, dirty = false, boardDirty = false;
-const fmtBk = b => { const d = new Date(b.time); return (isNaN(d) ? b.name : d.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + (/before-restore/.test(b.name) ? ' (before a restore)' : /\d{6}\.zip$/.test(b.name) ? ' (manual)' : ''); };
+let SETTINGS = false, section = 'location', B = null, H = null, U = null, BK = null, asked = false, movingOpen = false, dirty = false, boardDirty = false;
+const fmtBk = b => { const d = new Date(b.time); return (isNaN(d) ? b.name : d.toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + (/before-restore/.test(b.name) ? ' (before a restore)' : /before-import/.test(b.name) ? ' (before an import)' : /before-update/.test(b.name) ? ' (before an update)' : /\d{6}\.zip$/.test(b.name) ? ' (manual)' : ''); };
 function drawSettings() {
   $('tabs').innerHTML = SECTIONS.map(([k, l]) => `<button type="button" role="tab" data-sec="${k}" aria-selected="${k === section}">${l}</button>`).join('');
   $('step').innerHTML = VIEWS[section]();
   $('stepNote').innerHTML = dirty || boardDirty ? '<span class="dirty">Unsaved changes</span>' : '';
   if (section === 'widgets' && !B) api.board().then(r => { B = r.board; if (section === 'widgets') drawSettings(); });
   if (section === 'lights' && !H) api.hue().then(r => { H = r; if (section === 'lights') drawSettings(); }).catch(e => { H = { paired: false }; drawSettings(); });
-  if (section === 'system' && !asked) { asked = true; api.backups().then(r => { BK = r; if (section === 'system') drawSettings(); }); api.updCheck().then(r => { U = r; if (section === 'system') drawSettings(); }).catch(() => { U = { error: "Couldn't check for updates." }; if (section === 'system') drawSettings(); }); }
+  if (section === 'system' && !asked) {
+    asked = true;
+    const fresh = () => {
+      if (section !== 'system' || $('next').disabled) return;  // looking at something else, or restarting
+      const said = [...document.querySelectorAll('#step .msg[id]')].map(m => [m.id, m.className, m.textContent]);
+      collectSettings(); drawSettings();  // keeps what was switched meanwhile, and the messages
+      said.forEach(([id, look, text]) => { if ($(id)) { $(id).className = look; $(id).textContent = text; } });
+    };
+    api.backups().then(r => { BK = r; fresh(); }).catch(() => {});
+    api.updCheck().then(r => { U = r; fresh(); }).catch(() => { U = { error: "Couldn't check for updates." }; fresh(); });
+  }
 }
 function collectSettings() {
   collect();
@@ -515,13 +557,14 @@ async function saveSettings() {
   } catch (e) { showErr(e.message); }
   btn.disabled = false; btn.textContent = 'Save changes';
 }
-function waitForRestart(note) {
+function waitForRestart(note, then) {
   $('step').innerHTML = `<h2>${esc(note)}</h2><p class="lead">This takes a few seconds. The page reloads on its own.</p>`;
   $('next').disabled = true;
-  if (DEMO) { setTimeout(() => location.reload(), 1500); return; }
+  const back = () => then ? location.assign(then) : location.reload();
+  if (DEMO) { setTimeout(back, 1500); return; }
   const t0 = Date.now();
   setTimeout(function poll() {
-    fetch('/api/config', { cache: 'no-store' }).then(r => { if (r.ok) location.reload(); else throw 0; })
+    fetch('/api/config', { cache: 'no-store' }).then(r => { if (r.ok) back(); else throw 0; })
       .catch(() => { if (Date.now() - t0 < 120000) setTimeout(poll, 1500); else $('step').innerHTML += '<div class="err">It hasn\'t come back yet. Run start.sh in Termux, or restart the tablet.</div>'; });
   }, 2500);
 }
@@ -530,6 +573,10 @@ function waitForRestart(note) {
 function draw() {
   if (SETTINGS) { drawSettings(); return; }
   $('step').innerHTML = VIEWS[STEPS[step]]();
+  if ($('moving')) {
+    $('moving').addEventListener('toggle', e => { movingOpen = e.target.open; });
+    if (!BK) api.backups().then(r => { BK = r; if ($('moving')) draw(); }).catch(() => {});
+  }
   $('dots').innerHTML = STEPS.map((_, i) => `<i class="${i === step ? 'on' : i < step ? 'done' : ''}"></i>`).join('');
   $('back').style.visibility = step ? 'visible' : 'hidden';
   $('next').textContent = step === 0 ? "Let's go" : step === STEPS.length - 1 ? 'Save and open dashboard' : 'Next';
@@ -583,7 +630,7 @@ $('step').addEventListener('click', async e => {
   }
   if (t.id === 'hueRooms') { const ids = [...document.querySelectorAll('[data-hroom]:checked')].map(x => x.dataset.hroom); H = await api.hueRooms(ids); drawSettings(); msg($('hueMsg'), 'Saved.', true); return; }
   if (t.id === 'hueForget') { await api.hueForget(); H = null; drawSettings(); return; }
-  if (t.id === 'updCheck') { U = null; drawSettings(); api.updCheck().then(r => { U = r; drawSettings(); }).catch(() => { U = { error: "Couldn't check for updates." }; drawSettings(); }); return; }
+  if (t.id === 'updCheck') { collectSettings(); U = null; asked = false; drawSettings(); return; }
   if (t.id === 'updApply') {
     if (!confirmTap(t, 'Tap again to install')) return;
     t.disabled = true; $('updNote').textContent = 'Installing...';
@@ -591,12 +638,24 @@ $('step').addEventListener('click', async e => {
     catch (err) { $('updNote').innerHTML = `<span class="dirty">${esc(err.message)}</span>`; t.disabled = false; }
     return;
   }
-  if (t.id === 'bkNow') { msg($('bkMsg'), 'Backing up...'); const r = await api.backupNow(); BK = { backups: r.backups, version: BK && BK.version }; drawSettings(); msg($('bkMsg'), 'Backed up.', true); return; }
+  if (t.id === 'bkNow') { collectSettings(); msg($('bkMsg'), 'Backing up...'); const r = await api.backupNow(); BK = Object.assign({}, BK, { backups: r.backups }); drawSettings(); msg($('bkMsg'), 'Backed up.', true); return; }
   if (t.dataset.restore) {
     if (!confirmTap(t, 'Tap again to restore')) return;
     try { const r = await api.restore(t.dataset.restore); if (!r.ok) throw new Error(r.error); waitForRestart('Restoring the backup'); } catch (err) { msg($('bkMsg'), err.message, false); }
     return;
   }
+  if (t.id === 'expBtn') {
+    const say = (text, ok) => { if ($('expMsg')) msg($('expMsg'), text, ok); };
+    say('Exporting...'); t.disabled = true;
+    try {
+      const r = await api.exportSettings(); if (!r.ok) throw new Error(r.error);
+      if (r.saved) say('Saved in Downloads: ' + r.saved, true);
+      else { say('Downloading the file.', true); location.assign('/api/backups/export'); }
+    } catch (err) { say(err.message, false); }
+    t.disabled = false; return;
+  }
+  if (t.id === 'impPick') { $('impFile').click(); return; }
+  if (t.dataset.import !== undefined) { runImport(t); return; }
   if (t.id === 'restartBtn') { await api.restart(); waitForRestart('Restarting the dashboard'); return; }
   if (t.dataset.custom) {
     collect();
@@ -660,8 +719,13 @@ function confirmTap(btn, label) {
   setTimeout(() => { if (btn.isConnected) { delete btn.dataset.sure; btn.textContent = was; } }, 4000);
   return false;
 }
-$('step').addEventListener('input', () => { if (SETTINGS && !dirty) { dirty = true; $('stepNote').innerHTML = '<span class="dirty">Unsaved changes</span>'; } });
+$('step').addEventListener('input', e => { if (SETTINGS && !dirty && e.target.id !== 'impFile') { dirty = true; $('stepNote').innerHTML = '<span class="dirty">Unsaved changes</span>'; } });
 $('step').addEventListener('change', e => {
+  if (e.target.id === 'impFile' && e.target.files[0]) {
+    const f = e.target.files[0];
+    f.text().then(t => { picked = { name: f.name, data: JSON.parse(t) }; if (SETTINGS) collectSettings(); draw(); }).catch(() => msg($('impMsg'), "That isn't a settings file from this dashboard.", false));
+    return;
+  }
   if (e.target.id === 'emOn') { $('emBody').hidden = !e.target.checked; }
   if (e.target.id === 'nightOn') { $('nightTimes').hidden = !e.target.checked; if ($('nightBlackRow')) $('nightBlackRow').hidden = !e.target.checked; }
   if (e.target.id === 'langSel') { S.language = e.target.value; I18N.apply(S.language); try { localStorage.setItem('fd_lang', S.language); } catch (_) {} }

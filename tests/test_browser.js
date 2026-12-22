@@ -17,7 +17,8 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
   const save = () => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(cfg));
   save();
   fs.writeFileSync(path.join(dir, 'board.json'), '{"layout": ["clo'); // damaged
-  const server = spawn('python3', ['server.py', '--no-browser'], { cwd: dir, stdio: 'ignore' });
+  fs.mkdirSync(path.join(dir, 'Downloads'));
+  const server = spawn('python3', ['server.py', '--no-browser'], { cwd: dir, stdio: 'ignore', env: Object.assign({}, process.env, { HOME: dir }) });
   const browser = await chromium.launch();
   const HOME = `http://localhost:${port}`;
   let failed = 0;
@@ -216,6 +217,31 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.evaluate(() => showCardColor('weather')); assert.strictEqual(await p.locator('#aboutBox').count(), 0);
       assert.deepStrictEqual(p.errors, []);
     }),
+    test('settings can be exported, and imported on a new tablet', async () => {
+      const p = await open(); await p.goto(HOME + '/setup?settings&section=system'); await p.waitForSelector('#expBtn');
+      assert.match(await p.innerText('#step'), /Keep the file private\. It holds your private calendar links and the email app password\./);
+      await p.click('#expBtn'); await p.waitForFunction(() => /^Saved in Downloads: /.test(document.getElementById('expMsg').textContent));
+      await p.waitForFunction(() => /^Checked /.test(document.getElementById('updNote').textContent), null, { timeout: 60000 });
+      assert.match(await p.innerText('#expMsg'), /^Saved in Downloads: /, 'still there once the update check is done');
+      const [name] = fs.readdirSync(path.join(dir, 'Downloads')), file = path.join(dir, 'Downloads', name);
+      assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).files['config.json'].location.name, 'My Home');
+      if (SHOTS) { await p.locator('#expBtn').scrollIntoViewIfNeeded(); await p.screenshot({ path: path.join(SHOTS, 'export.png') }); }
+      // a new tablet: the setup wizard offers the import
+      const q = await open(), sent = [];
+      await q.route(HOME + '/api/setup', async r => r.fulfill({ json: Object.assign(await (await r.fetch()).json(), { setup_complete: false }) }));
+      await q.route(HOME + '/api/backups/import', r => { sent.push(r.request().postDataJSON()); return r.fulfill(sent.length === 1 ? { status: 400, json: { ok: false, error: 'That settings file is damaged, so nothing was changed.' } } : { json: { ok: true } }); });
+      await q.goto(HOME + '/setup'); await q.click('#moving summary'); await q.waitForSelector(`[data-import="${name}"]`);
+      const bad = path.join(dir, 'Downloads', 'photo.json'); fs.writeFileSync(bad, 'not a settings file');
+      await q.setInputFiles('#impFile', bad); await q.waitForFunction(() => /isn't a settings file/.test(document.getElementById('impMsg').textContent));
+      await q.setInputFiles('#impFile', file); await q.waitForSelector('[data-import=""]');
+      if (SHOTS) await q.screenshot({ path: path.join(SHOTS, 'import-wizard.png'), fullPage: true });
+      const twice = async sel => { await q.click(sel); assert.strictEqual(await q.innerText(sel), 'Tap again to replace everything'); await q.click(sel); };
+      await twice('[data-import=""]'); await q.waitForFunction(() => /is damaged/.test(document.getElementById('impMsg').textContent));
+      await q.waitForTimeout(4200);  // the button asks again
+      await twice(`[data-import="${name}"]`); await q.waitForURL(HOME + '/', { timeout: 15000 });
+      assert.strictEqual(sent[0].data.files['config.json'].location.name, 'My Home'); assert.deepStrictEqual(sent[1], { name });
+      assert.deepStrictEqual(p.errors.concat(q.errors), []);
+    }),
     test('All off can be undone', async () => {
       const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
       await p.evaluate(() => { window.told = []; for (const n of ['hueAll', 'hueUndoOff']) { const was = api[n]; api[n] = x => { told.push([n, x]); return was(x); }; } return saveBoard({ layout: ['clock', 'hue', 'flights'] }).then(() => loadHue(true)); });
@@ -275,6 +301,8 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     const block = (a, b) => code.slice(code.indexOf(a), code.indexOf(b, code.indexOf(a)));
     const texts = [...block('HEALTH_HINTS = {', '\n}').matchAll(/": "([^"]+)"/g)].map(m => m[1]);
     for (const m of block('DATA_LABELS = {', '}').matchAll(/": "([^"]+)"/g)) texts.push(m[1] + ' restored from a backup', m[1] + ' file was damaged');
+    texts.push(...[...block('def check_export', '\n_update_state = ').matchAll(/ValueError\("([^"]+)"\)/g)].map(m => m[1]), "That file isn't in Downloads any more.", 'Tap again to replace everything', 'Checking the file...',
+      'Importing the settings', 'Exporting...', 'Saved in Downloads: Family Dashboard settings 2026-12-22-0941.json', 'Sat, Dec 20, 3:05 AM (before an import)', 'Sat, Dec 20, 3:05 AM (before an update)', 'Downloading the file.');
     texts.push('Garage sensor battery is low (12%)', 'Live channel', 'Dev channel', 'Dev build, Live channel', 'Not checked for updates yet', 'Installed Dec 20, 3:05 AM');
     texts.push('Checked 9:41 PM, you\'re up to date', 'Checked Dec 21, 9:41 PM, 1.4.3 is ready', 'Checked 9:41 PM, Live 1.4.1 is ready', 'Checked 9:41 PM, couldn\'t reach GitHub',
       'Checked 9:41 PM, 1.4.3 is ready in Downloads', 'Checked 9:41 PM, no release has been published yet', 'All lights are off', 'Overlaps with', 'Overlaps with another event', 'Overlapping events');
