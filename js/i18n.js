@@ -108,7 +108,7 @@ var I18N = (function () {
     "Connect your Hue Bridge": "Conecta tu puente Hue", "1. Press the round button on top of the Hue Bridge.": "1. Presiona el botón redondo encima del puente Hue.",
     "2. Within 30 seconds, tap Connect.": "2. Antes de 30 segundos, toca Conectar.", "Bridge address (leave empty to find it automatically)": "Dirección del puente (déjala vacía para buscarla automáticamente)",
     "Connect": "Conectar", "Connecting...": "Conectando...", "Checking the Hue Bridge...": "Revisando el puente Hue...", "No rooms found on the bridge.": "No se encontraron cuartos en el puente.",
-    "All lights are off": "Todas las luces están apagadas", "Lights unavailable": "Luces no disponibles", "Hold this card to pick cities.": "Mantén presionada esta tarjeta para elegir ciudades.", "Save cities": "Guardar ciudades",
+    "Replace its battery soon.": "Cambia su batería pronto.", "All lights are off": "Todas las luces están apagadas", "Lights unavailable": "Luces no disponibles", "Hold this card to pick cities.": "Mantén presionada esta tarjeta para elegir ciudades.", "Save cities": "Guardar ciudades",
     "Honolulu": "Honolulu", "Mexico City": "Ciudad de México", "São Paulo": "São Paulo", "London": "Londres", "New York": "Nueva York", "Paris": "París",
     "Berlin": "Berlín", "Rome": "Roma", "Athens": "Atenas", "Cairo": "El Cairo", "Dubai": "Dubái", "Singapore": "Singapur", "Shanghai": "Shanghái",
     "Tokyo": "Tokio", "Seoul": "Seúl", "Sydney": "Sídney", "Dublin": "Dublín", "Auckland": "Auckland", "India": "India",
@@ -322,6 +322,7 @@ var I18N = (function () {
     [/^City (\d)$/, "Ciudad $1"], [/^Spot (\d)$/, "Lugar $1"], [/^Step (\d) of (\d)$/, "Paso $1 de $2"],
     [/^Version (.+) didn't start, so version (.+) was put back$/, "La versión $1 no arrancó, así que se volvió a la versión $2"], [/^Backup from (.+)$/, "Respaldo del $1"],
     [/^Version (.+) is ready$/, "La versión $1 está lista"],
+    [/^(.+) battery is low \((\d+)%\)$/, "Batería baja: $1 ($2%)"],
     [/^Installed (.+)$/, "Instalada el $1"],
     [/^Checked (.+?), (?:(you're up to date)|(couldn't reach GitHub)|(no release has been published yet)|(Live )?([\d.]+) is ready( in Downloads)?)$/, function (_, when, ok, off, none, live, v, dl) {
       return "Última revisión: " + when + ", " + (ok ? "estás al día" : off ? "no se pudo conectar con GitHub" : none ? "todavía no se ha publicado ninguna versión" : "la versión " + (live ? "estable " : "") + v + " está lista" + (dl ? " en Descargas" : ""));

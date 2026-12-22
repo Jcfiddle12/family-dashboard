@@ -839,6 +839,7 @@ HEALTH_HINTS = {
     "email-net": "Usually the internet. It tries again every few minutes.",
     "hue": "Check that the Hue Bridge is plugged in and on the same Wi-Fi. A fixed address for it in your router helps.",
     "hue-auth": "Connect it again in Settings, Lights.",
+    "battery": "Replace its battery soon.",
     "flights": "The free flight feeds are down or busy. It tries again by itself.",
     "updates": "Usually the internet. It tries again by itself.",
     "data": "The file was damaged or replaced. Changes made after that backup may be missing. Older backups are in Settings, Updates and backups.",
@@ -899,19 +900,33 @@ def health_list():
         return sorted(_health.values(), key=lambda p: p["since"])
 
 
+LOW_BATTERY = 15  # percent
+
+
+def check_bridge():
+    """Does the Hue Bridge answer, and do its sensors and switches have enough battery left?"""
+    user, low = _hue_cfg().get("username"), {}
+    if user:
+        if isinstance(_hue_call("GET", "/api/%s/config" % user), list):
+            health_set("hue", "The Hue Bridge doesn't recognize this dashboard", "", "hue-auth")
+            return
+        raw = _hue_call("GET", "/api/%s/sensors" % user)
+        for x in _hue_sensors(raw):
+            if x["battery"] is not None and x["battery"] <= LOW_BATTERY:
+                # some devices are listed twice, like a dial with buttons; they share the start of uniqueid
+                device = str(raw[x["id"]].get("uniqueid") or x["id"]).split("-")[0]
+                low["battery:" + device] = "%s battery is low (%d%%)" % (x["name"], x["battery"])
+    for key, title in low.items():
+        health_set(key, title)
+    health_clear_prefix("battery:", low)
+    health_set("hue")
+
+
 def health_worker():
     """Checks the Hue Bridge every two minutes, even when the Lights card isn't showing."""
     while True:
         try:
-            h = _hue_cfg()
-            if h.get("username"):
-                r = _hue_call("GET", "/api/%s/config" % h["username"])
-                if isinstance(r, list):
-                    health_set("hue", "The Hue Bridge doesn't recognize this dashboard", "", "hue-auth")
-                else:
-                    health_set("hue")
-            else:
-                health_set("hue")
+            check_bridge()
         except Exception as e:
             health_set("hue", "Can't reach the Hue Bridge", e)
         time.sleep(120)
@@ -2687,7 +2702,8 @@ def make_bug_report(cfg, body):
         facts.append("Screen: %s view, %s, %s" % (_clean_str(page.get("view"), 20) or "?",
                                                  _clean_str(page.get("size"), 20) or "?",
                                                  "Spanish" if cfg.get("language") == "es" else "English"))
-    now_wrong = [p["title"] for p in health_list()]
+    # sensors are named by the family, so a report doesn't say which one it is
+    now_wrong = ["A sensor battery is low" if p["key"].startswith("battery:") else p["title"] for p in health_list()]
     if now_wrong:
         facts.append("Problems right now: " + _scrub("; ".join(now_wrong), cfg))
     reports = read_json(BUG_FILE, [])

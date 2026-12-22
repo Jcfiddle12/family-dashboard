@@ -275,7 +275,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     const block = (a, b) => code.slice(code.indexOf(a), code.indexOf(b, code.indexOf(a)));
     const texts = [...block('HEALTH_HINTS = {', '\n}').matchAll(/": "([^"]+)"/g)].map(m => m[1]);
     for (const m of block('DATA_LABELS = {', '}').matchAll(/": "([^"]+)"/g)) texts.push(m[1] + ' restored from a backup', m[1] + ' file was damaged');
-    texts.push('Live channel', 'Dev channel', 'Dev build, Live channel', 'Not checked for updates yet', 'Installed Dec 20, 3:05 AM');
+    texts.push('Garage sensor battery is low (12%)', 'Live channel', 'Dev channel', 'Dev build, Live channel', 'Not checked for updates yet', 'Installed Dec 20, 3:05 AM');
     texts.push('Checked 9:41 PM, you\'re up to date', 'Checked Dec 21, 9:41 PM, 1.4.3 is ready', 'Checked 9:41 PM, Live 1.4.1 is ready', 'Checked 9:41 PM, couldn\'t reach GitHub',
       'Checked 9:41 PM, 1.4.3 is ready in Downloads', 'Checked 9:41 PM, no release has been published yet', 'All lights are off', 'Overlaps with', 'Overlaps with another event', 'Overlapping events');
     // everything on these Settings screens

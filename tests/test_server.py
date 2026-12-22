@@ -365,6 +365,34 @@ class Lights(Case):
         self.assertFalse(self.s.hue_all(True)["undo"])
 
 
+    def test_low_batteries(self):
+        def sensor(battery, kind="ZLLPresence", device="00:17:88:01", name="Garage sensor"):
+            return {"type": kind, "name": name, "uniqueid": device + "-02-0406", "config": {"on": True, "reachable": True, "battery": battery}, "state": {}}
+        s = self.s
+        bridge = Bridge(self, {}, {"1": sensor(12), "2": sensor(80, device="00:17:88:02", name="Hall sensor"), "3": sensor(15, "ZLLSwitch", "00:17:88:03", "Dial"),
+                                   "4": sensor(15, "ZLLRelativeRotary", "00:17:88:03", "Dial"), "5": sensor(None, "ZGPSwitch", "00:17:88:04", "Tap"),
+                                   "6": dict(sensor(12), type="ZLLTemperature")})
+
+        def titles():
+            s.check_bridge()
+            return sorted(p["title"] for p in s.health_list())
+        self.assertEqual(titles(), ["Dial battery is low (15%)", "Garage sensor battery is low (12%)"])
+        self.assertEqual({p["hint"] for p in s.health_list()}, {"Replace its battery soon."})
+        report = s.make_bug_report(SETUP, {"text": "Hi"})
+        self.assertIn("A%20sensor%20battery%20is%20low", report["url"].replace("+", "%20"))
+        self.assertNotIn("Garage", report["url"])
+        with s._health_lock:
+            for p in s._health.values():
+                p["since"] = "2026-01-01T00:00:00-06:00"
+        bridge.sensors["1"]["config"]["battery"] = 11
+        self.assertIn("Garage sensor battery is low (11%)", titles())
+        self.assertEqual({p["since"] for p in s.health_list()}, {"2026-01-01T00:00:00-06:00"})  # still the same problem
+        bridge.sensors["1"]["config"]["battery"] = 16
+        self.assertEqual(titles(), ["Dial battery is low (15%)"])
+        put(self.dir, "config.json", dict(SETUP, hue={}))
+        self.assertEqual(titles(), [])
+
+
 class Updates(Case):
     def test_retired_zip_in_downloads(self):
         def zipped(v):
