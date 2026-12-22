@@ -15,6 +15,7 @@ Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` 
 - Other websites open in the same browser can't read or change the dashboard.
 - Overnight and Downloads installs skip the retired 1.5 build.
 - The dashboard loads less when it opens: the sample family and the code for problem reports only load when they're needed.
+- The Settings gear matches the buttons next to it. It was dark blue and hard to see in night mode.
 - (Overlap warnings and the small updates: added by the Sunday build.)
 
 ## 1.4.1 (Dev, Dec 20, 2026)

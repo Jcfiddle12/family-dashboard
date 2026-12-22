@@ -77,6 +77,16 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.goto(HOME);
       await p.waitForFunction(() => getComputedStyle(document.body).outlineColor === 'rgb(1, 2, 3)');
     }),
+    test('the Settings gear matches the buttons next to it, day and night', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
+      const seen = [];
+      for (const mode of ['light', 'dark']) {
+        const [gear, next] = await p.evaluate(m => { themeMode = m; applyTheme(); return ['setBtn', 'bugBtn'].map(id => getComputedStyle(document.getElementById(id)).color); }, mode);
+        assert.strictEqual(gear, next, mode); seen.push(gear);
+        if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'gear-' + mode + '.png'), clip: { x: 360, y: 0, width: 980, height: 200 } });
+      }
+      assert.notStrictEqual(seen[0], seen[1]);
+    }),
     test('sample page still works, also opened as a file, and never asks the server', async () => {
       for (const url of [HOME + '/?demo=1', 'file://' + path.join(dir, 'index.html')]) {
         const p = await open(); await p.goto(url); await p.waitForSelector('.demo-tag'); await p.waitForTimeout(500);
