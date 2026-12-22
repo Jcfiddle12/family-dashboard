@@ -3124,6 +3124,7 @@ def save_setup(new):
     cfg["flights"] = fl
 
     cfg["merge_duplicates"] = new.get("merge_duplicates", cfg.get("merge_duplicates", True)) is not False
+    cfg["overlap_warnings"] = new.get("overlap_warnings", cfg.get("overlap_warnings", True)) is not False
     cfg["weather_alerts"] = new.get("weather_alerts", cfg.get("weather_alerts", True)) is not False
     if new.get("language") in ("en", "es"):
         cfg["language"] = new["language"]
@@ -3443,6 +3444,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({
                 "setup_complete": bool(cfg.get("setup_complete")),
                 "merge_duplicates": cfg.get("merge_duplicates", True) is not False,
+                "overlap_warnings": cfg.get("overlap_warnings", True) is not False,
                 "filters": clean_filters(cfg.get("filters")),
                 "location": cfg.get("location"),
                 "people": [{"name": p["name"], "color": p["color"]} for p in get_people(cfg)],

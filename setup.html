@@ -311,6 +311,8 @@ const VIEWS = {
     <div style="color:var(--muted);font-size:15px">During night mode, after a minute untouched, the screen goes fully black. Tap anywhere to wake it.</div></div>
     <label class="toggle" style="margin-top:18px">Show events that are on more than one calendar only once<input type="checkbox" id="mergeOn" ${S.merge_duplicates === false ? '' : 'checked'}></label>
     <div style="color:var(--muted);font-size:15px">For example, a dinner on both your calendar and Sam's shows once, with a dot for each calendar.</div>
+    <label class="toggle" style="margin-top:18px">Warn when one person has two events at the same time<input type="checkbox" id="overlapOn" ${S.overlap_warnings === false ? '' : 'checked'}></label>
+    <div style="color:var(--muted);font-size:15px">Both events get a small warning mark. Tap one to see what it overlaps with. All-day, quiet and Everyone events don't count.</div>
     <label class="toggle" style="margin-top:18px">Weather alerts from the National Weather Service<input type="checkbox" id="alertsOn" ${S.weather_alerts === false ? '' : 'checked'}></label>
     <div style="color:var(--muted);font-size:15px">Warnings and advisories for your area show as a bar above the calendar.</div>
     <label>When nobody touches the screen, go back to this month after
@@ -432,6 +434,7 @@ function collect() {
     S.night_dim.start = $('nStart').value || S.night_dim.start;
     S.night_dim.end = $('nEnd').value || S.night_dim.end;
     S.merge_duplicates = $('mergeOn').checked;
+    S.overlap_warnings = $('overlapOn').checked;
     if ($('alertsOn')) S.weather_alerts = $('alertsOn').checked;
     if ($('langSel')) S.language = $('langSel').value;
     if ($('idleMin')) S.idle_minutes = +$('idleMin').value;

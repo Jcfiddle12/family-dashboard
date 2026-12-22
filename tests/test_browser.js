@@ -101,8 +101,11 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
         assert.deepStrictEqual(c.filters.map(x => x.name), ['Practice']);
         c = await on('email', async () => { await p.check('#emOn'); await p.fill('#emUser', 'dash@example.com'); await p.fill('#emPass', 'not-a-real-one'); });
         assert.deepStrictEqual([c.email_inbox.enabled, c.email_inbox.username, c.email_inbox.app_password], [true, 'dash@example.com', 'not-a-real-one']);
-        c = await on('screen', async () => { await p.uncheck('#mergeOn'); await p.uncheck('#alertsOn'); await p.fill('#nStart', '21:15'); await p.selectOption('#idleMin', '10'); });
+        const overlaps = async () => (await (await fetch(url + '/api/config')).json()).overlap_warnings;
+        assert.strictEqual(await overlaps(), true, 'on until someone turns it off');
+        c = await on('screen', async () => { await p.uncheck('#mergeOn'); await p.uncheck('#alertsOn'); await p.uncheck('#overlapOn'); await p.fill('#nStart', '21:15'); await p.selectOption('#idleMin', '10'); });
         assert.deepStrictEqual([c.merge_duplicates, c.weather_alerts, c.night_dim.start, c.idle_minutes], [false, false, '21:15', 10]);
+        assert.strictEqual(await overlaps(), false);
         // typed on one tab, saved from another
         await p.goto(url + '/setup?settings&section=location'); await p.waitForSelector('#locName'); await p.fill('#locName', 'Cabin');
         await p.click('[data-sec=people]'); await p.click('#next'); await p.waitForSelector('.saved');
@@ -148,6 +151,44 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       const q = await open(); await q.goto(HOME + '/setup.html?demo=1&settings&section=people'); await q.waitForSelector('[data-person-name="0"]');
       assert.deepStrictEqual(q.errors, []);
     }),
+    test('overlap warnings: one person, two timed events at once', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      const at = (h, m) => `2027-03-10T${String(h).padStart(2, '0')}:${String(m || 0).padStart(2, '0')}:00`;
+      // who has which events, and what should be marked
+      const show = (list, change) => p.evaluate(async ([list, change]) => {
+        Object.assign(cfg, { overlap_warnings: true, merge_duplicates: true }, change.cfg); hidden = change.hidden || [];
+        api.events = () => Promise.resolve({ events: list.map((e, i) => Object.assign({ uid: 'u' + i, location: '', description: '', allDay: false, color: '#4f8cff', calendar: e.person || 'Shared' }, e)), errors: [] });
+        const marks = {};
+        for (view of ['day', 'month']) {
+          anchor = new Date(2027, 2, 10); await loadEvents();
+          marks[view] = [...document.querySelectorAll(view === 'day' ? '.dv-ev' : '.mcell')].filter(x => x.querySelector('.clash')).map(x => view === 'day' ? x.querySelector('.dv-title').textContent : x.dataset.day);
+        }
+        return marks;
+      }, [list, change || {}]);
+      const day = ['2027-03-10'], none = { day: [], month: [] };
+      const soccer = { title: 'Soccer', person: 'Sam', start: at(16), end: at(17) }, dentist = { title: 'Dentist', person: 'Sam', start: at(16, 30), end: at(17, 30) };
+      assert.deepStrictEqual(await show([soccer, dentist]), { day: ['Soccer', 'Dentist'], month: day });
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'overlap-month.png') });
+      assert.deepStrictEqual(await show([soccer, Object.assign({}, dentist, { person: 'Alex' })]), none, 'two people');
+      assert.deepStrictEqual(await show([soccer, Object.assign({}, dentist, { person: null })]), none, 'nobody in particular');
+      assert.deepStrictEqual(await show([soccer, Object.assign({}, dentist, { start: at(17), end: at(18) })]), none, 'one right after the other');
+      assert.deepStrictEqual(await show([soccer, Object.assign({}, dentist, { allDay: true, start: '2027-03-10', end: '2027-03-11' })]), none, 'all day');
+      assert.deepStrictEqual(await show([soccer, Object.assign({}, dentist, { calendar: 'US Holidays' })]), none, 'quiet calendar');
+      assert.deepStrictEqual(await show([soccer, dentist].map(e => Object.assign({}, e, { person: 'Everyone' }))), none, 'Everyone');
+      const both = [soccer, Object.assign({}, soccer, { calendar: 'Shared' })];
+      assert.deepStrictEqual(await show(both), none, 'on two calendars, shown once');
+      assert.deepStrictEqual(await show(both, { cfg: { merge_duplicates: false } }), none, 'on two calendars, shown twice');
+      assert.deepStrictEqual(await show([soccer, dentist], { cfg: { overlap_warnings: false } }), none, 'turned off');
+      assert.deepStrictEqual(await show([soccer, Object.assign({}, dentist, { calendar: 'Alex Work' })], { hidden: ['Alex Work'] }), none, 'hidden calendar');
+      // a trip over several days only marks the day something else is on
+      const trip = { title: 'Trip', person: 'Sam', start: '2027-03-08T09:00:00', end: '2027-03-12T18:00:00' };
+      assert.deepStrictEqual(await show([trip, soccer]), { day: ['Trip', 'Soccer'], month: day });
+      await p.evaluate(() => showEvent(events.find(e => e.title === 'Trip')));
+      assert.match(await p.innerText('.clash-row'), /^Overlaps with Soccer Wed 3\/10, 4 PM to 5 PM$/);
+      await show([soccer, dentist]); await p.evaluate(() => showEvent(events.find(e => e.title === 'Dentist')));
+      assert.match(await p.innerText('.clash-row'), /^Overlaps with Soccer 4 PM to 5 PM$/);
+      assert.deepStrictEqual(p.errors, []);
+    }),
   ]);
   await test('a problem report draws its QR code, and can be tried again', async () => {
     let fail = true;
@@ -192,6 +233,17 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     const block = (a, b) => code.slice(code.indexOf(a), code.indexOf(b, code.indexOf(a)));
     const texts = [...block('HEALTH_HINTS = {', '\n}').matchAll(/": "([^"]+)"/g)].map(m => m[1]);
     for (const m of block('DATA_LABELS = {', '}').matchAll(/": "([^"]+)"/g)) texts.push(m[1] + ' restored from a backup', m[1] + ' file was damaged');
+    texts.push('Overlaps with', 'Overlaps with another event', 'Overlapping events');
+    // everything on these Settings screens
+    for (const s of ['screen']) {
+      await p.goto(HOME + '/setup.html?demo=1&settings&section=' + s); await p.waitForSelector('#step h2');
+      texts.push(...await p.evaluate(async () => {
+        I18N.apply('en'); drawSettings(); await new Promise(r => setTimeout(r, 200));
+        const out = [], w = document.createTreeWalker(document.getElementById('step'), NodeFilter.SHOW_TEXT);
+        while (w.nextNode()) { const t = w.currentNode.nodeValue.trim(); if (/[a-z]{3}/.test(t) && !w.currentNode.parentElement.closest('[data-notr],#langSel,#langSel option,code')) out.push(t); }
+        I18N.apply('es'); return out;
+      }));
+    }
     texts.push("Version 1.4.3 didn't start, so version 1.4.2 was put back", 'Backup from 2026-12-20 03:10', "The dashboard isn't answering yet. Trying again...",
       "The update didn't work in a test run, so it wasn't installed. Your current version is untouched.");
     assert.ok(texts.length > 18);

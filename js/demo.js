@@ -28,6 +28,7 @@ function demoEvents(rs,re){
   at(4,19,0,180,"Concert",'Alex',"Downtown");
   at(2,18,30,120,"Date night",'Shared',"Reservation at 6:30");
   at(3,16,0,45,"Hair appointment",'Sam');
+  at(3,16,30,45,"Video call with the bank",'Sam');  // overlaps the hair appointment
   at(5,19,0,120,"Book club",'Sam',"Sarah's place");
   all(15,3,"Fredericksburg cabin",'Family');
   at(6,19,0,150,"Dinner with the Millers",'Alex',"Downtown");at(6,19,0,150,"Dinner with the Millers",'Sam');

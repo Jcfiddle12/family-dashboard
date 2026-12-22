@@ -57,6 +57,7 @@ function buildEvents(raw){
     o.quiet=o.cals.every(function(c){return calQuiet(c.name)});
     out.push(o);
   });
+  findClashes(out);
   return out;
 }
 /* Up next */

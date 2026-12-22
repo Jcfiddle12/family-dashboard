@@ -296,6 +296,14 @@ body.night .dv-meta .who{filter:brightness(1.25)}
 .mcell.other{opacity:.45}
 .mcell.today{background:var(--today-bg);border-color:var(--accent)}
 .mcell .mn{font-family:"Space Grotesk",sans-serif;font-size:17px;font-weight:500}
+.clash{display:inline-flex;color:#c77700;vertical-align:-2px;margin-left:8px}
+body.night .clash{color:#f2b632}
+.clash svg{width:19px;height:19px}
+.mcell .mn .clash{float:right;margin:3px 0 0}
+.mcell .mn .clash svg{width:16px;height:16px}
+.clash-row{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:10px 14px;border-radius:12px;background:rgba(242,182,50,.18);font-size:16px}
+.clash-row .clash{margin:3px 0 0;flex:none}
+.clash-row .t{color:var(--muted);white-space:nowrap}
 .mcell.today .mn{color:var(--accent);font-weight:600}
 .mev{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mev i{width:8px;height:8px;border-radius:50%;flex:none}
