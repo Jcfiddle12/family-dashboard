@@ -2399,13 +2399,61 @@ CODE_FILES = ("server.py", "index.html", "setup.html", "README.txt", "install-an
 CODE_PATH_RE = re.compile(r"(js/[a-z0-9\-]+\.js|css/[a-z0-9\-]+\.css)")
 
 
+# Each build carries files.json, the list of its own files, so an update can bring files the version before
+# never heard of. What the dashboard keeps on the device is never on it, and never written from a build.
+FILE_LIST = "files.json"
+LISTED_RE = re.compile(r"[A-Za-z0-9_]([A-Za-z0-9_ .\-]*[A-Za-z0-9_])?(/[A-Za-z0-9_]([A-Za-z0-9_ .\-]*[A-Za-z0-9_])?)*")
+KEPT_FILES = DATA_FILES + ("config.backup.json", "whatsnew.json", "update_state.json", "bug_reports.json")
+KEPT_FOLDERS = ("backups", "cache", "inbox_drop")
+
+
+def _is_kept(rel):
+    rel = rel.lower()  # some devices don't tell upper and lower case apart
+    return rel in KEPT_FILES or rel.split("/")[0] in KEPT_FOLDERS or ".damaged-" in rel
+
+
+def _listed(text):
+    """The files named in a files.json. Raises ValueError if one is outside the app folder."""
+    names = json.loads(text)
+    if not isinstance(names, list) or not all(isinstance(n, str) and LISTED_RE.fullmatch(n) for n in names):
+        raise ValueError("The update's file list isn't right, so it wasn't installed.")
+    return [n for n in names if not _is_kept(n)]
+
+
+def build_files(z):
+    """The program files in a build's zip: {path in the app folder: content}."""
+    names = [n for n in z.namelist() if not n.endswith("/")]
+    top = min((n[:-len("server.py")] for n in names if n.rsplit("/", 1)[-1] == "server.py"), key=len, default="")
+    if top + FILE_LIST in names:
+        wanted = _listed(z.read(top + FILE_LIST).decode("utf-8"))
+        for rel in wanted:
+            if top + rel not in names:
+                raise ValueError("The update is missing %s, so it wasn't installed." % rel)
+        return {rel: z.read(top + rel) for rel in wanted}
+    files = {}  # 1.4.1 and older have no list
+    for n in names:
+        parts = n.split("/")
+        rel = "/".join(parts[1:]) if len(parts) > 1 and parts[0] not in ("js", "css") else n
+        if rel in CODE_FILES or CODE_PATH_RE.fullmatch(rel):
+            files[rel] = z.read(n)
+    return files
+
+
 def _code_paths():
+    """The program files on this device, for the copy that is kept before an update."""
     paths = [f for f in CODE_FILES if os.path.exists(os.path.join(HERE, f))]
     for sub in ("js", "css"):
         d = os.path.join(HERE, sub)
         if os.path.isdir(d):
             paths += ["%s/%s" % (sub, f) for f in sorted(os.listdir(d)) if CODE_PATH_RE.fullmatch("%s/%s" % (sub, f))]
+    try:
+        with open(os.path.join(HERE, FILE_LIST), encoding="utf-8") as f:
+            paths += [p for p in _listed(f.read()) if p not in paths and os.path.exists(os.path.join(HERE, *p.split("/")))]
+    except (OSError, ValueError):
+        pass
     return paths
+
+
 _maint_lock = threading.Lock()
 
 
@@ -2934,14 +2982,7 @@ def apply_update(cfg):
     else:
         raise ValueError("You're on the newest version.")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        files = {}
-        for n in z.namelist():
-            if n.endswith("/") or ".." in n:
-                continue
-            parts = n.split("/")
-            rel = "/".join(parts[1:]) if len(parts) > 1 and parts[0] not in ("js", "css") else n
-            if rel in CODE_FILES or CODE_PATH_RE.fullmatch(rel):
-                files[rel] = z.read(n)
+        files = build_files(z)
     for need in ("server.py", "index.html", "setup.html"):
         if need not in files:
             raise ValueError("The update is missing %s, so it wasn't installed." % need)
@@ -2991,14 +3032,7 @@ def repair_missing_files():
                 continue
             import io
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                for n in z.namelist():
-                    parts = n.split("/")
-                    rel = "/".join(parts[1:]) if len(parts) > 1 and parts[0] not in ("js", "css") else n
-                    if CODE_PATH_RE.fullmatch(rel):
-                        dest = os.path.join(HERE, *rel.split("/"))
-                        os.makedirs(os.path.dirname(dest), exist_ok=True)
-                        with open(dest, "wb") as out:
-                            out.write(z.read(n))
+                _write_code({rel: content for rel, content in build_files(z).items() if CODE_PATH_RE.fullmatch(rel)})
             _log("Restored %d missing file(s) from %s" % (len(missing), os.path.basename(cand)))
             return
         except Exception:

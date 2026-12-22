@@ -9,6 +9,7 @@ Files
   setup.html           first-time setup, then the Settings page
   css/, js/            how the screen looks and works
   server.py            reads your calendars, email, weather, flights and lights
+  files.json           the list of the program's files, used by updates
   config.json          your settings (made by Settings; keep it private)
   install-android.sh   installer for an Android tablet
   install-pi.sh        installer for a Raspberry Pi

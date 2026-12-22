@@ -16,6 +16,15 @@ if [ "$SRC" != "$DEST" ]; then
   cp "$SRC"/js/*.js "$DEST/js/"
   cp "$SRC"/css/*.css "$DEST/css/"
   [ -f "$SRC/README.txt" ] && cp "$SRC/README.txt" "$DEST/"
+  # Everything on the build's own list, for files in folders not named above
+  python3 - "$SRC" "$DEST" <<'PY'
+import json, os, shutil, sys
+src, dest = sys.argv[1:]
+listed = os.path.join(src, "files.json")
+for f in json.load(open(listed)) if os.path.exists(listed) else []:
+    os.makedirs(os.path.dirname(os.path.join(dest, f)), exist_ok=True)
+    shutil.copyfile(os.path.join(src, f), os.path.join(dest, f))
+PY
   if [ -f "$DEST/config.json" ]; then
     echo "Keeping your existing config.json"
   else

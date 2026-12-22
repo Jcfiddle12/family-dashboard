@@ -469,8 +469,8 @@ class Updates(Case):
         self.assertEqual(get(self.dir, "update_state.json"), {})
 
 
-def build(folder, version, branch="dev", change=lambda code: code, without=()):
-    """Makes a release of the repo in folder with make_release.py. Returns the folder with manifest.json."""
+def build(folder, version, branch="dev", change=lambda code: code, without=(), extra={}):
+    """Makes a release of the repo in folder with make_release.py, with extra files when given. Returns the folder with manifest.json."""
     shutil.copytree(REPO, folder, ignore=shutil.ignore_patterns(".git", "builds", "backups", "cache", "__pycache__", "node_modules"))
     path = os.path.join(folder, "server.py")
     with open(path, encoding="utf-8") as f:
@@ -482,6 +482,12 @@ def build(folder, version, branch="dev", change=lambda code: code, without=()):
         put(folder, "CHANGELOG.md", log.replace("\n## ", "\n## %s (test)\n- Test build.\n\n## " % version, 1))
     for f in without:
         os.remove(os.path.join(folder, *f.split("/")))
+    for f, text in extra.items():
+        os.makedirs(os.path.dirname(os.path.join(folder, f)), exist_ok=True)
+        put(folder, f, text)
+        with open(os.path.join(folder, "make_release.py"), encoding="utf-8") as m:
+            script = m.read()
+        put(folder, "make_release.py", script.replace("FILES = [", "FILES = [%r, " % f, 1))
     subprocess.run([sys.executable, "make_release.py", ".", branch], cwd=folder, check=True, stdout=subprocess.DEVNULL)
     return folder
 
@@ -496,6 +502,10 @@ class Release(Case):
             with zipfile.ZipFile(path) as z:
                 self.assertIn('\nBUILD_CHANNEL = "%s"' % branch, z.read("Family Dashboard/server.py").decode("utf-8"))
                 self.assertFalse(json.loads(z.read("Family Dashboard/config.json").decode("utf-8")).get("setup_complete"))
+                listed = json.loads(z.read("Family Dashboard/files.json").decode("utf-8"))
+                self.assertEqual(sorted("Family Dashboard/" + f for f in listed + ["config.json"]), sorted(z.namelist()))
+                self.assertEqual(listed, man["files"])
+                self.assertEqual(sorted(self.s.build_files(z)), sorted(listed))  # and an update takes all of them
         self.assertTrue(self.s.is_dev_build())
         self.s.BUILD_CHANNEL = "live"
         self.assertFalse(self.s.is_dev_build())
@@ -510,10 +520,43 @@ class Release(Case):
         with zipfile.ZipFile(os.path.join(repo, "builds", "Family-Dashboard-%s.zip" % VERSION)) as z:
             names = [n.split("/", 1)[1] for n in z.namelist()]
         self.assertEqual([n for n in names if not re.fullmatch(r"(js|css)/[a-z0-9-]+\.(js|css)", n)],
-                         ["server.py", "index.html", "setup.html", "config.json", "README.txt", "install-android.sh", "install-pi.sh", "Start Dashboard.bat"])
+                         ["files.json", "server.py", "index.html", "setup.html", "config.json", "README.txt", "install-android.sh", "install-pi.sh", "Start Dashboard.bat"])
         self.assertEqual(sorted(n for n in names if n.startswith("js/")), sorted("js/" + f for f in os.listdir(os.path.join(REPO, "js"))))
         self.assertIn("photos", out)  # says what it left out
         self.assertNotIn("manifest.json", out)
+
+    def test_an_update_only_writes_program_files(self):
+        def zipped(listed, *names):
+            path = os.path.join(self.dir, "b.zip")
+            with zipfile.ZipFile(path, "w") as z:
+                for n in ("server.py", "js/app.js", "config.json", "family_calendar.json", "lib/test.py", "lib/deep/er.py", "backups/b.zip", "extra.py") + names:
+                    z.writestr("Family Dashboard/" + n, n)
+                if listed is not None:
+                    z.writestr("Family Dashboard/files.json", listed if isinstance(listed, str) else json.dumps(listed))
+            return zipfile.ZipFile(path)
+
+        def takes(listed, *names):
+            with zipped(listed, *names) as z:
+                return sorted(self.s.build_files(z))
+        self.assertEqual(takes(["server.py", "lib/test.py", "lib/deep/er.py"]), ["lib/deep/er.py", "lib/test.py", "server.py"])
+        self.assertEqual(takes(None), ["js/app.js", "server.py"])  # an older build without a list
+        kept = ["config.json", "Config.JSON", "config.backup.json", "family_calendar.json", "overrides.json", "board.json", "inbox_log.json", "whatsnew.json",
+                "update_state.json", "bug_reports.json", "backups/b.zip", "cache/x.ics", "inbox_drop/a.eml", "config.damaged-20260101-000000.json"]
+        self.assertEqual(takes(["server.py"] + kept), ["server.py"])
+        for bad in ("/etc/passwd", "../x.py", "lib/../../x.py", "lib/..", "C:/x.py", "C:x.py", "lib\\x.py", ".bashrc", "lib/.x", "config.json.", "config.json ", "lib/", "lib//x.py", "", 5, None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                takes(["server.py", bad], str(bad))
+        for bad in ('{"server.py": 1}', "[", '"server.py"', ["server.py", "not/there.py"]):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                takes(bad)
+
+    def test_new_folders_are_in_the_copy_of_the_old_version(self):
+        for f in ("lib/test.py", "js/app.js", "lib/not_ours.py"):
+            os.makedirs(os.path.dirname(os.path.join(self.dir, f)), exist_ok=True)
+            put(self.dir, f, "x")
+        self.assertEqual(self.s._code_paths(), ["server.py", "js/app.js"])
+        put(self.dir, "files.json", ["server.py", "files.json", "lib/test.py", "lib/gone.py", "config.json"])
+        self.assertEqual(self.s._code_paths(), ["server.py", "js/app.js", "files.json", "lib/test.py"])
 
     def test_a_familys_own_settings_are_never_released(self):
         repo = build(os.path.join(self.dir, "repo"), VERSION)
@@ -677,6 +720,18 @@ class Running(unittest.TestCase):
         self.assertEqual(get(self.app, "update_state.json")["pending"]["starts"], 1)
         self.assertTrue([b for b in os.listdir(os.path.join(self.app, "backups")) if b.endswith("-before-update.zip")])
         self.assertFalse([d for d in os.listdir(os.path.join(self.app, "cache")) if d.startswith("try-")])
+
+    def test_an_update_can_bring_new_folders(self):
+        new = build(os.path.join(self.tmp, "new"), "9.9.9", extra={"lib/__init__.py": "", "lib/test.py": "NAME = 'from lib'\n"},
+                    change=lambda code: code.replace("\ndef main():\n", "\ndef main():\n    from lib.test import NAME\n    _log(NAME)\n"))
+        self.install(REPO, self.serve(new))
+        self.run_app()
+        self.assertEqual(self.call("POST", "/api/update", {}), (200, {"ok": True, "version": "9.9.9"}))
+        self.wait_for("9.9.9")
+        self.check_kept()
+        with open(os.path.join(self.app, "lib", "test.py")) as f:
+            self.assertEqual(f.read(), "NAME = 'from lib'\n")
+        self.assertIn("lib/test.py", get(self.app, "files.json"))
 
     def refuses(self, **how):
         self.install(REPO, self.serve(build(os.path.join(self.tmp, "new"), "9.9.9", **how)))
