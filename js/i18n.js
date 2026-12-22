@@ -108,7 +108,7 @@ var I18N = (function () {
     "Connect your Hue Bridge": "Conecta tu puente Hue", "1. Press the round button on top of the Hue Bridge.": "1. Presiona el botón redondo encima del puente Hue.",
     "2. Within 30 seconds, tap Connect.": "2. Antes de 30 segundos, toca Conectar.", "Bridge address (leave empty to find it automatically)": "Dirección del puente (déjala vacía para buscarla automáticamente)",
     "Connect": "Conectar", "Connecting...": "Conectando...", "Checking the Hue Bridge...": "Revisando el puente Hue...", "No rooms found on the bridge.": "No se encontraron cuartos en el puente.",
-    "Lights unavailable": "Luces no disponibles", "Hold this card to pick cities.": "Mantén presionada esta tarjeta para elegir ciudades.", "Save cities": "Guardar ciudades",
+    "All lights are off": "Todas las luces están apagadas", "Lights unavailable": "Luces no disponibles", "Hold this card to pick cities.": "Mantén presionada esta tarjeta para elegir ciudades.", "Save cities": "Guardar ciudades",
     "Honolulu": "Honolulu", "Mexico City": "Ciudad de México", "São Paulo": "São Paulo", "London": "Londres", "New York": "Nueva York", "Paris": "París",
     "Berlin": "Berlín", "Rome": "Roma", "Athens": "Atenas", "Cairo": "El Cairo", "Dubai": "Dubái", "Singapore": "Singapur", "Shanghai": "Shanghái",
     "Tokyo": "Tokio", "Seoul": "Seúl", "Sydney": "Sídney", "Dublin": "Dublín", "Auckland": "Auckland", "India": "India",

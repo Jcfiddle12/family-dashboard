@@ -2292,13 +2292,49 @@ def hue_set_light(lid, body):
     return _hue_put("/api/%s/lights/%s/state" % (h["username"], lid), a)
 
 
+_all_off = {"lights": {}}  # the lights that were on just before All off, and how each one was
+
+
+def _lights_on(username):
+    """Every light that is on: {id: what to send the bridge to bring it back exactly}."""
+    raw = _hue_call("GET", "/api/%s/lights" % username)
+    lights = {}
+    for lid, l in (raw.items() if isinstance(raw, dict) else ()):
+        st = l.get("state") or {}
+        if not st.get("on") or st.get("reachable", True) is False:
+            continue
+        color = {"xy": ("xy",), "ct": ("ct",), "hs": ("hue", "sat")}.get(st.get("colormode"), ())
+        lights[lid] = dict({k: st[k] for k in ("bri",) + color if st.get(k) is not None}, on=True)
+    return lights
+
+
 def hue_all(on):
     """Every light on the bridge at once. Turning them back on brings each to its last brightness and color."""
     h = _hue_cfg()
     if not h.get("username"):
         raise HueError("No Hue Bridge yet.")
-    _hue_call("PUT", "/api/%s/groups/0/action" % h["username"], {"on": bool(on)})
-    return {"ok": True}
+    try:
+        before = {} if on else _lights_on(h["username"])
+    except HueError:
+        before = {}  # no Undo then, but the lights still go off
+    r = _hue_put("/api/%s/groups/0/action" % h["username"], {"on": bool(on)})
+    _all_off["lights"] = before
+    return dict(r, undo=bool(before))
+
+
+def hue_undo_off():
+    """Puts back only the lights that All off switched off, each at its brightness and color."""
+    h = _hue_cfg()
+    if not h.get("username"):
+        raise HueError("No Hue Bridge yet.")
+    lights, _all_off["lights"] = _all_off["lights"], {}
+    errors = []
+    for i, (lid, state) in enumerate(lights.items()):
+        if i:
+            time.sleep(0.1)  # the bridge drops commands that come faster than about ten a second
+        r = _hue_put("/api/%s/lights/%s/state" % (h["username"], lid), state)
+        errors += [r["error"]] if r["error"] else []
+    return {"ok": not errors, "error": "; ".join(errors)}
 
 
 # ---------------------------------------------------------------------------
@@ -3361,6 +3397,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(hue_set_rooms(body.get("rooms")))
                 if path in ("/api/hue/all-off", "/api/hue/all-on"):
                     return self.send_json(hue_all(path.endswith("on")))
+                if path == "/api/hue/undo-off":
+                    return self.send_json(hue_undo_off())
                 m = re.fullmatch(r"/api/hue/group/(\d+)", path)
                 if m:
                     return self.send_json(hue_set_group(m.group(1), body))

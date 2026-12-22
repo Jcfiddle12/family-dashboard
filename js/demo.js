@@ -142,7 +142,8 @@ if(DEMO)Object.assign(api,{
   },
   hue:function(){return Promise.resolve(demoHue)},
   // the screen already shows the change
-  hueGroup:demoOk,hueLight:demoOk,hueSensor:demoOk,hueAll:demoOk,
+  hueGroup:demoOk,hueLight:demoOk,hueSensor:demoOk,hueUndoOff:demoOk,
+  hueAll:function(on){return Promise.resolve({ok:true,undo:!on})},
   huePair:function(){demoHue.paired=true;return demoOk()},
   hueRooms:function(ids){demoHue.chosen=ids;return api.hue()},
   hueForget:function(){demoHue.paired=false;return demoOk()},

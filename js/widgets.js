@@ -275,12 +275,23 @@ onHold($("hueList"),".htile",500,function(tile){
     if(o)hueApply(kind,id,{on:!o.on});
   });
 })();
-$("hueAllOff").onclick=function(){
-  var on=this.getAttribute("data-on")==="1";hueTouch=Date.now();
-  (hue.bulbs||[]).forEach(function(b){if(b.reachable!==false)b.on=on});
+function switchBulbs(on,ids){
+  hueTouch=Date.now();
+  (hue.bulbs||[]).forEach(function(b){if(b.reachable!==false&&(!ids||ids.indexOf(b.id)>=0))b.on=on});
   (hue.rooms||[]).forEach(function(r){refreshRoom(r)});
   renderHue();
-  api.hueAll(on).then(function(r){if(r&&r.error)toast(r.error)}).catch(function(){toast("Lights unavailable")});
+}
+$("hueAllOff").onclick=function(){
+  var on=this.getAttribute("data-on")==="1",lit=(hue.bulbs||[]).filter(function(b){return b.on&&b.reachable!==false}).map(function(b){return b.id});
+  switchBulbs(on);
+  api.hueAll(on).then(function(r){
+    if(r&&r.error){toast(r.error);return}
+    if(on||!r||!r.undo)return;
+    toast("All lights are off",function(){
+      switchBulbs(true,lit);  // on screen right away; the bridge gets each light's brightness and color back
+      api.hueUndoOff().then(function(x){if(x&&x.error)toast(x.error);loadHue(true)}).catch(function(){toast("Lights unavailable");loadHue(true)});
+    });
+  }).catch(function(){toast("Lights unavailable")});
 };
 /* sensors: tap a motion sensor to turn it on or off, hold any sensor for its details */
 function setSensor(id,on){

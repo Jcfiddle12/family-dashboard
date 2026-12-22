@@ -189,6 +189,21 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       assert.match(await p.innerText('.clash-row'), /^Overlaps with Soccer 4 PM to 5 PM$/);
       assert.deepStrictEqual(p.errors, []);
     }),
+    test('All off can be undone', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
+      await p.evaluate(() => { window.told = []; for (const n of ['hueAll', 'hueUndoOff']) { const was = api[n]; api[n] = x => { told.push([n, x]); return was(x); }; } return saveBoard({ layout: ['clock', 'hue', 'flights'] }).then(() => loadHue(true)); });
+      const lit = () => p.evaluate(() => hue.bulbs.filter(b => b.on).map(b => b.id)), before = await lit();
+      assert.ok(before.length > 3 && before.length < 11);
+      await p.click('#hueAllOff'); await p.waitForSelector('#toast .undo');
+      assert.deepStrictEqual(await lit(), []);
+      assert.match(await p.innerText('#toast'), /All lights are off/);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'all-off.png') });
+      await p.click('#toast .undo'); await p.waitForFunction(() => told.length === 2);
+      assert.deepStrictEqual(await lit(), before);
+      assert.strictEqual(await p.innerText('#hueAllOff'), 'All off');
+      assert.deepStrictEqual(await p.evaluate(() => told.map(t => t[0])), ['hueAll', 'hueUndoOff']);
+      assert.deepStrictEqual(p.errors, []);
+    }),
   ]);
   await test('a problem report draws its QR code, and can be tried again', async () => {
     let fail = true;
@@ -233,7 +248,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     const block = (a, b) => code.slice(code.indexOf(a), code.indexOf(b, code.indexOf(a)));
     const texts = [...block('HEALTH_HINTS = {', '\n}').matchAll(/": "([^"]+)"/g)].map(m => m[1]);
     for (const m of block('DATA_LABELS = {', '}').matchAll(/": "([^"]+)"/g)) texts.push(m[1] + ' restored from a backup', m[1] + ' file was damaged');
-    texts.push('Overlaps with', 'Overlaps with another event', 'Overlapping events');
+    texts.push('All lights are off', 'Overlaps with', 'Overlaps with another event', 'Overlapping events');
     // everything on these Settings screens
     for (const s of ['screen']) {
       await p.goto(HOME + '/setup.html?demo=1&settings&section=' + s); await p.waitForSelector('#step h2');

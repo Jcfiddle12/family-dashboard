@@ -297,6 +297,74 @@ class Email(Case):
         self.assertEqual([e["title"] for e in self.s._load_family()["events"]], ["Dentist"])
 
 
+class Bridge:
+    """Stands in for a Hue Bridge: keeps the lights' state and what it was told."""
+
+    def __init__(self, case, lights, sensors=None):
+        self.lights, self.sensors, self.sent, bridge = lights, sensors or {}, [], self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def answer(self, data):
+                body = json.dumps(data).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.answer({"lights": bridge.lights, "sensors": bridge.sensors}.get(self.path.split("/")[3], {}))
+
+            def do_PUT(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                path = self.path.split("/", 3)[3]
+                bridge.sent.append((path, body))
+                for lid, light in bridge.lights.items():
+                    if path in ("groups/0/action", "lights/%s/state" % lid):
+                        mode = [m for m, k in (("xy", "xy"), ("ct", "ct"), ("hs", "hue")) if k in body]
+                        light["state"].update(body, **({"colormode": mode[0]} if mode else {}))
+                self.answer([{"success": {}}])
+
+        web = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=web.serve_forever, daemon=True).start()
+        case.addCleanup(web.server_close)
+        case.addCleanup(web.shutdown)
+        put(case.dir, "config.json", dict(SETUP, hue={"bridge_ip": "127.0.0.1:%d" % web.server_address[1], "username": "test"}))
+
+
+class Lights(Case):
+    def test_undo_after_all_off(self):
+        def light(**state):
+            return {"name": "Lamp", "state": dict({"reachable": True}, **state)}
+        bridge = Bridge(self, {
+            "1": light(on=True, bri=201, colormode="xy", xy=[0.5, 0.4], ct=300, hue=10, sat=20),
+            "2": light(on=True, bri=77, colormode="ct", xy=[0.4, 0.4], ct=366),
+            "3": light(on=True, bri=5, colormode="hs", xy=[0.3, 0.3], hue=40000, sat=200),
+            "4": light(on=True, bri=120),  # only dims
+            "5": light(on=True),  # a plug
+            "6": light(on=False, bri=90, colormode="ct", ct=250),
+            "7": dict(name="Off at the wall", state={"on": True, "reachable": False, "bri": 50}),
+        })
+        before = json.loads(json.dumps(bridge.lights))
+        self.assertEqual(self.s.hue_all(False), {"ok": True, "error": "", "undo": True})
+        self.assertFalse([i for i, l in bridge.lights.items() if l["state"]["on"]])
+        for l in bridge.lights.values():  # something else changes them meanwhile
+            l["state"].update(bri=1, xy=[0.1, 0.1], ct=153, colormode="ct")
+        del bridge.sent[:]
+        self.assertEqual(self.s.hue_undo_off(), {"ok": True, "error": ""})
+        self.assertEqual(sorted(p for p, _ in bridge.sent), ["lights/%d/state" % i for i in range(1, 6)])
+        for i, keys in (("1", ("bri", "colormode", "xy")), ("2", ("bri", "colormode", "ct")), ("3", ("bri", "colormode", "hue", "sat")), ("4", ("bri",)), ("5", ())):
+            for k in ("on",) + keys:
+                self.assertEqual(bridge.lights[i]["state"][k], before[i]["state"][k], (i, k))
+        self.assertFalse(bridge.lights["6"]["state"]["on"])
+        del bridge.sent[:]
+        self.s.hue_undo_off()  # only once
+        self.assertEqual(bridge.sent, [])
+        self.assertFalse(self.s.hue_all(True)["undo"])
+
+
 class Updates(Case):
     def test_retired_zip_in_downloads(self):
         def zipped(v):

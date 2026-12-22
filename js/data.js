@@ -17,6 +17,7 @@ var api={
   hueLight:function(id,b){return post("/api/hue/light/"+id,b)},
   hueSensor:function(id,b){return post("/api/hue/sensor/"+id,b)},
   hueAll:function(on){return post(on?"/api/hue/all-on":"/api/hue/all-off",{})},
+  hueUndoOff:function(){return post("/api/hue/undo-off",{})},
   huePair:function(ip){return post("/api/hue/pair",{ip:ip})},
   hueRooms:function(ids){return post("/api/hue/rooms",{rooms:ids})},
   hueForget:function(){return post("/api/hue/forget",{})},
