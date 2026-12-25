@@ -115,17 +115,20 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
         assert.deepStrictEqual(p.errors, []);
       } finally { app.kill(); }
     }),
-    ...['/', '/setup?settings'].map(url => test('a font server that hangs does not hold up ' + url, async () => {
-      const p = await open(p => p.route(/fonts\.googleapis/, () => { })); // never answers
+    ...['/', '/setup?settings'].map(url => test('without internet it opens right away, in its own font ' + url, async () => {
+      const outside = [], p = await open(p => p.route(u => u.origin !== HOME, r => { outside.push(r.request().url()); })); // never answers
       const began = Date.now(); await p.goto(HOME + url, { waitUntil: 'commit' });
       await p.waitForFunction(() => performance.getEntriesByType('paint').length && /My Home/.test(document.body.innerText + [...document.querySelectorAll('input')].map(i => i.value)), null, { timeout: 8000 });
       assert.ok(Date.now() - began < 5000, 'took ' + (Date.now() - began) + ' ms');
+      const seen = await p.evaluate(async () => {
+        await document.fonts.ready;
+        const wide = (font, text) => { const c = document.createElement('canvas').getContext('2d'); c.font = '500 40px ' + font; return c.measureText(text).width; };
+        return { others: [...document.querySelectorAll('body *')].filter(e => !/^Figtree/.test(getComputedStyle(e).fontFamily) && !e.closest('.log,svg,option')).map(e => e.tagName + '.' + e.className),
+          drawn: wide('Figtree, monospace', '12:05 mañana Łódź') !== wide('monospace', '12:05 mañana Łódź'), spanish: document.fonts.check('300 40px Figtree', 'ñáéíóúü¿¡') };
+      });
+      assert.deepStrictEqual(seen, { others: [], drawn: true, spanish: true });
+      assert.deepStrictEqual(outside.filter(u => /font/.test(u)), []);
     })),
-    test('fonts still apply when they do load', async () => {
-      const p = await open(p => p.route(/fonts\.googleapis/, r => r.fulfill({ contentType: 'text/css', body: 'body{outline-color:rgb(1, 2, 3)}' })));
-      await p.goto(HOME);
-      await p.waitForFunction(() => getComputedStyle(document.body).outlineColor === 'rgb(1, 2, 3)');
-    }),
     test('the Settings gear matches the buttons next to it, day and night', async () => {
       const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
       await p.addStyleTag({ content: '*{transition:none!important}' });  // or the colors are read halfway through changing
@@ -244,7 +247,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     }),
     test('Settings shows the log, the newest line last', async () => {
       const p = await open(); await p.goto(HOME + '/setup?settings&section=system'); await p.waitForSelector('#logBtn');
-      await p.waitForFunction(() => /Version \S+ started/.test(document.getElementById('log').textContent));
+      await p.waitForFunction(() => /Version \S+ started/.test(document.getElementById('log').textContent) && /^Checked /.test(document.getElementById('updNote').textContent), null, { timeout: 60000 });
       const lines = Array.from({ length: 200 }, (_, i) => `2026-12-22 09:41:00 Line ${i} <b>as it is</b>`);
       await p.route(HOME + '/api/log', r => r.fulfill({ json: { lines } }));
       await p.click('#logBtn'); await p.waitForFunction(() => /Line 199/.test(document.getElementById('log').textContent));

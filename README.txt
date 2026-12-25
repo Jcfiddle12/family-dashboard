@@ -240,7 +240,8 @@ Settings, Screen, Language: English or Español. Things you type stay as
 written.
 Calendars are saved on the device each time they download, so they keep
 showing if the internet drops ("Offline, showing calendars saved at ...").
-The last forecast is kept for 12 hours.
+The last forecast is kept for 12 hours. The font (Figtree, SIL Open Font
+License) is part of the app, in css/fonts.css.
 
 
 PRIVACY

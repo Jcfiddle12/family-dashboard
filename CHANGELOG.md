@@ -6,6 +6,7 @@ Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` 
 - Overlap warnings: when one person has two events at the same time, both get a small warning mark, and tapping one shows what it overlaps with. All-day, quiet and Everyone events don't count. Turn it off in Settings, Screen.
 - Settings keeps everything you change. On the Home, People, Calendars, Filters, Email and Screen pages, Save changes used to say Saved without keeping what you had typed or switched. If something you changed there went missing, please set it once more.
 - Export and import settings: everything you have set up in one file, to move to another device or keep a copy. In Settings, Updates and backups, and on the first page of setup on a new device. Keep the file private; it holds your calendar links and the email app password.
+- New font: the whole dashboard and Settings now use Figtree, a friendlier font that fits a little more of each event's name. It is part of the app, so it looks the same without internet and nothing is fetched from Google to draw the screen.
 - Undo after All off puts back exactly the lights that were on, at the same brightness and color.
 - Low battery: the health light says when a Hue sensor or switch is at 15% or less.
 - Hold the clock to see the version, the update channel, when it was installed and when it last checked for updates.
