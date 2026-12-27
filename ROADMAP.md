@@ -5,7 +5,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | Dev build | Date | Item | Status |
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
-| 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | Ready on next |
+| 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | On dev Dec 27, 2026 |
 | 1.4.3 | Sun Jan 3 | Text size, evening dimming, morning briefing (optional) + birthdays and anniversaries + the rest of the tests in the repo | Planned |
 | 2.0 | Sun Jan 10 | v2.0: Widget modules + resize by dragging sides and corners (resizing steps 1 and 2) | Planned |
 | 2.0.1 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
