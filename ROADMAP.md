@@ -217,4 +217,3 @@ Decided and approved by JC on Dec 19, 2026. Scheduled as 2.0 (steps 1 and 2) and
 
 ## Not scheduled yet
 - Card / transactions widget for a shared card (waiting on which bank, to pick SimpleFIN or card alert emails).
-- Event-triggered light scenes.
