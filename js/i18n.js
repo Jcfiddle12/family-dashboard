@@ -268,6 +268,17 @@ var I18N = (function () {
   MON3.forEach(function (m, i) { ES[m] = cap(MON3_ES[i]); });
   DAYS.forEach(function (d, i) { ES[d] = cap(DAYS_ES[i]); });
 
+  // calendars, emails and time zones
+  Object.assign(ES, {
+    "Time zone data is missing": "Faltan los datos de zonas horarias",
+    "Events from other time zones can show at the wrong hour. Run the installer again on this device, then restart it.": "Los eventos de otras zonas horarias pueden mostrarse a otra hora. Vuelve a ejecutar el instalador en este dispositivo y luego reinícialo.",
+    "The calendar service sent an empty answer.": "El servicio de calendario envió una respuesta vacía.",
+    "The link opened a web page, not a calendar.": "El enlace abrió una página web, no un calendario.",
+    "Only part of the calendar arrived.": "Solo llegó una parte del calendario.",
+    "This calendar is too large.": "Este calendario es demasiado grande.",
+    "Its security certificate couldn't be verified.": "No se pudo verificar su certificado de seguridad."
+  });
+
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function word(t) { return ES.hasOwnProperty(t) ? ES[t] : t; }
   function lower(t) { return ES.hasOwnProperty(t) ? ES[t].charAt(0).toLowerCase() + ES[t].slice(1) : t; }

@@ -11,7 +11,10 @@ Then open http://localhost:8765 (it opens automatically by default).
 
 import copy
 import functools
+import gzip
+import hashlib
 import http.client
+import io
 import json
 import math
 import os
@@ -194,7 +197,7 @@ def check_settings_file():
 def http_get(url, timeout=10, data=None, fresh=False):
     headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
     if fresh:
-        # ask calendar services and any caches in between for the newest copy
+        # ask for the newest copy, not one kept somewhere in between
         headers["Cache-Control"] = "no-cache"
         headers["Pragma"] = "no-cache"
     req = urllib.request.Request(url, data=data, headers=headers)
@@ -341,7 +344,8 @@ def parse_duration(value):
 
 def unfold_lines(text):
     lines = []
-    for raw in text.splitlines():
+    # not splitlines(), which also ends a line at rare characters that can be inside a title
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if raw.startswith((" ", "\t")) and lines:
             lines[-1] += raw[1:]
         else:
@@ -351,15 +355,18 @@ def unfold_lines(text):
 
 def split_prop(line):
     """'DTSTART;TZID=America/Chicago:20260101T090000' -> ('DTSTART', {'TZID': ...}, '2026...')"""
-    in_quote = False
-    for i, ch in enumerate(line):
-        if ch == '"':
-            in_quote = not in_quote
-        elif ch == ":" and not in_quote:
-            head, value = line[:i], line[i + 1:]
-            break
-    else:
+    i, quoted = line.find(":"), False
+    if '"' in line[:i]:
+        for i, ch in enumerate(line):
+            if ch == '"':
+                quoted = not quoted
+            elif ch == ":" and not quoted:
+                break
+        else:
+            i = -1
+    if i < 0:
         return None, {}, ""
+    head, value = line[:i], line[i + 1:]
     parts = head.split(";")
     params = {}
     for p in parts[1:]:
@@ -380,7 +387,7 @@ def parse_ics(text):
     depth = 0
     for line in unfold_lines(text):
         if line == "BEGIN:VEVENT":
-            current = {"exdates": []}
+            current = {"exdates": [], "rdates": []}
             depth = 0
             continue
         if current is None:
@@ -403,13 +410,13 @@ def parse_ics(text):
                 current[name] = parse_ics_datetime(value, params)
             except ValueError:
                 pass
-        elif name == "EXDATE":
+        elif name in ("EXDATE", "RDATE"):  # days a repeating event skips, and extra ones
             for v in value.split(","):
                 try:
-                    current["exdates"].append(parse_ics_datetime(v, params)[0])
+                    current[name.lower() + "s"].append(parse_ics_datetime(v.split("/")[0], params)[0])
                 except ValueError:
                     pass
-        elif name in ("SUMMARY", "LOCATION", "DESCRIPTION", "UID", "RRULE", "STATUS", "DURATION"):
+        elif name in ("SUMMARY", "LOCATION", "DESCRIPTION", "UID", "RRULE", "STATUS", "DURATION", "SEQUENCE", "CLASS"):
             current[name] = unescape(value) if name in ("SUMMARY", "LOCATION", "DESCRIPTION") else value
     return events
 
@@ -438,8 +445,9 @@ def _month_end(y, m):
     return date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
 
 
-def expand_rrule(start, rule, window_end):
-    """Yields occurrence starts (same type as start) from start through window_end."""
+def expand_rrule(start, rule, window_end, window_start=None):
+    """Yields occurrence starts (same type as start) from start through window_end. With window_start,
+    a date, most of the ones before it are left out without working them out one by one."""
     parts = {k.strip().upper(): v.strip().upper() for k, v in (p.split("=", 1) for p in rule.split(";") if "=" in p)}
 
     def numbers(name):
@@ -522,6 +530,11 @@ def expand_rrule(start, rule, window_end):
         return first, set().union(*(in_month(y, m) for m in months))
 
     produced, k = 0, 0
+    if window_start is not None and window_start > start_date and count is None:  # a count has to be counted from the start
+        months = (window_start.year - start_date.year) * 12 + window_start.month - start_date.month
+        steps = {"DAILY": (window_start - start_date).days, "WEEKLY": (window_start - start_date).days // 7,
+                 "MONTHLY": months, "YEARLY": window_start.year - start_date.year}[freq]
+        k = max(0, steps // interval - 1)
     window_end_date = window_end if not isinstance(window_end, datetime) else window_end.date()
     while True:
         first, dates = period(k)
@@ -550,6 +563,21 @@ def _key(v):
 
 
 _bad_events = set()
+MAX_RULE = 500  # characters
+
+
+def _can_repeat(start, rule):
+    """Is this a repeat somebody could mean? A made-up one can take a minute and a half to work out. Contacts
+    apps write birthdays without a year as the year 1604, and those are quick because nothing is counted."""
+    rule = rule.upper()
+    return len(rule) <= MAX_RULE and (start.year >= 1900 or ("FREQ=YEARLY" in rule and "COUNT" not in rule))
+
+
+def _bad_event(cal_name, ev, why):
+    seen = (cal_name, ev.get("UID"))
+    if seen not in _bad_events:
+        _bad_events.add(seen)
+        _log("Calendar %s: %s" % (cal_name, why))
 
 
 def events_in_range(raw_events, range_start, range_end, cal_name, color):
@@ -568,21 +596,35 @@ def events_in_range(raw_events, range_start, range_end, cal_name, color):
             length = parse_duration(ev["DURATION"])
         if length is None:
             length = timedelta(days=1) if all_day else timedelta(0)
+        if all_day:
+            length = max(length, timedelta(days=1))  # some programs end a one-day event on the day it starts
 
-        repeats = "RRULE" in ev
-        occurrences = expand_rrule(start, ev["RRULE"], range_end) if repeats and "RECURRENCE-ID" not in ev else [start]
+        repeats = "RRULE" in ev or bool(ev["rdates"])
+        occurrences = [start]
+        if repeats and "RECURRENCE-ID" not in ev:
+            if "RRULE" in ev and _can_repeat(start, ev["RRULE"]):
+                try:
+                    since = range_start - max(length, timedelta(0)) - timedelta(days=2)
+                except OverflowError:
+                    since = None
+                occurrences = expand_rrule(start, ev["RRULE"], range_end, since)
+            elif "RRULE" in ev:
+                _bad_event(cal_name, ev, "an event's repeats were left out, because they can't be right")
+            if ev["rdates"]:
+                occurrences = {_key(x): x for x in list(occurrences) + [x for x in ev["rdates"] if isinstance(x, datetime) != all_day]}.values()
         skip = {_key(x) for x in ev["exdates"]}
+        skip_days = set() if all_day else {x for x in ev["exdates"] if not isinstance(x, datetime)}
         for occ in occurrences:
-            k = _key(occ)
-            if k in skip or (repeats and (ev.get("UID"), k) in overrides):
-                continue
             end = occ + length
             if all_day:
                 if end <= range_start or occ >= range_end:
                     continue
-            else:
-                if (end < win_start or occ >= win_end) and not (not length and win_start <= occ < win_end):
-                    continue
+            elif (end < win_start or occ >= win_end) and not (not length and win_start <= occ < win_end):
+                continue
+            k = _key(occ)
+            if k in skip or (repeats and (ev.get("UID"), k) in overrides) or (skip_days and occ.date() in skip_days):
+                continue
+            if not all_day:
                 occ, end = occ.astimezone(), end.astimezone()
             out.append({
                 "calendar": cal_name, "color": color, "title": ev.get("SUMMARY", "(No title)"), "allDay": bool(all_day),
@@ -597,50 +639,100 @@ def events_in_range(raw_events, range_start, range_end, cal_name, color):
         try:
             add(ev)
         except Exception as e:  # one event nobody can read shouldn't hide the rest of the calendar
-            seen = (cal_name, ev.get("UID"))
-            if seen not in _bad_events:
-                _bad_events.add(seen)
-                _log("Calendar %s: skipped an event that can't be read (%s)" % (cal_name, e))
+            _bad_event(cal_name, ev, "skipped an event that can't be read (%s)" % e)
     return out
 
 
-_ics_cache = {}
+_ics_cache = {}  # link: (when it was last fetched, its events, what went wrong since, how to ask for changes only)
 _ics_lock = threading.Lock()
 
 
 CACHE_DIR = os.path.join(HERE, "cache")
+MAX_FEED = 50_000_000  # bytes, after unpacking
 _ics_refreshing = set()
 
 
 def _cache_path(src):
-    import hashlib
     return os.path.join(CACHE_DIR, hashlib.sha1(src.encode("utf-8")).hexdigest()[:20] + ".ics")
 
 
-def _download_ics(src):
-    if src.startswith(("http://", "https://", "webcal://")):
-        return http_get(src.replace("webcal://", "https://", 1), timeout=20, fresh=True).decode("utf-8", "replace")
-    path = src if os.path.isabs(src) else os.path.join(HERE, src)
-    with open(path, "r", encoding="utf-8") as f:
-        return f.read()
+def _download_ics(src, known=None):
+    """Returns (text, what to send next time), or None when the calendar hasn't changed since known."""
+    if not re.match(r"(https?|webcal)://", src, re.I):
+        with open(src if os.path.isabs(src) else os.path.join(HERE, src), "r", encoding="utf-8") as f:
+            return f.read(), {}
+    # ask calendar services and any caches in between for the newest copy
+    headers = {"User-Agent": USER_AGENT, "Accept": "*/*", "Accept-Encoding": "gzip", "Cache-Control": "no-cache", "Pragma": "no-cache"}
+    for name, value in (("If-None-Match", "etag"), ("If-Modified-Since", "modified")):
+        if (known or {}).get(value):
+            headers[name] = known[value]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(re.sub(r"^webcal://", "https://", src, flags=re.I), headers=headers), timeout=20) as r:
+            data, answer = r.read(MAX_FEED + 1), r.headers
+    except urllib.error.HTTPError as e:
+        if e.code == 304 and known:
+            return None
+        raise
+    if (answer.get("Content-Encoding") or "").strip().lower() == "gzip":
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as z:
+            data = z.read(MAX_FEED + 1)
+    if len(data) > MAX_FEED:
+        raise ValueError("This calendar is too large.")
+    return data.decode("utf-8", "replace"), {"etag": answer.get("ETag"), "modified": answer.get("Last-Modified")}
 
 
-def _refresh_ics(src):
-    """Download one calendar, keep it in memory and save a copy on disk. Returns (time, parsed) or raises."""
-    text = _download_ics(src)
-    parsed = parse_ics(text)
-    entry = (time.time(), parsed, None)
+def _check_ics(text):
+    """An error page or half a calendar must not replace a good copy. An empty calendar is fine."""
+    if not text.strip():
+        raise ValueError("The calendar service sent an empty answer.")
+    if "BEGIN:VCALENDAR" not in text:
+        raise ValueError("The link opened a web page, not a calendar.")
+    if "END:VCALENDAR" not in text:
+        raise ValueError("Only part of the calendar arrived.")
+
+
+def _ics_hash(text):
+    """The same for two copies with the same events. Google writes the time of the download on every event."""
+    return hashlib.sha1(re.sub(r"(?m)^DTSTAMP[^\r\n]*[\r\n]*", "", text).encode("utf-8", "replace")).hexdigest()
+
+
+def _refresh_ics(src, force=False):
+    """Download one calendar, keep it in memory and save a copy on disk. Raises, and keeps what was there,
+    when it can't. With force the whole calendar is downloaded even if the service says nothing changed."""
+    old, path = _cached_ics(src), _cache_path(src)
+    got = _download_ics(src, old[3] if old and not force else None)
+    if got:
+        text, state = got
+        _check_ics(text)
+        state["hash"] = _ics_hash(text)
+        if not old or old[3].get("hash") != state["hash"]:
+            entry = (time.time(), parse_ics(text), None, state)
+            with _ics_lock:
+                _ics_cache[src] = entry
+            try:
+                os.makedirs(CACHE_DIR, exist_ok=True)
+                write_file(path, text)
+            except OSError:
+                pass
+            return entry
+    else:
+        state = old[3]
+    entry = (time.time(), old[1], None, state)  # nothing new in it
     with _ics_lock:
         _ics_cache[src] = entry
     try:
-        os.makedirs(CACHE_DIR, exist_ok=True)
-        p = _cache_path(src)
-        with open(p + ".tmp", "w", encoding="utf-8") as f:
-            f.write(text)
-        os.replace(p + ".tmp", p)
+        os.utime(path)
     except OSError:
         pass
     return entry
+
+
+def _refresh_failed(src, e):
+    """Keeps showing the copy there is, and remembers why it couldn't be refreshed."""
+    with _ics_lock:
+        old = _ics_cache.get(src)
+        if old:
+            _ics_cache[src] = (old[0], old[1], str(e) or type(e).__name__, old[3])
 
 
 def _refresh_in_background(src):
@@ -653,10 +745,7 @@ def _refresh_in_background(src):
         try:
             _refresh_ics(src)
         except Exception as e:
-            with _ics_lock:
-                old = _ics_cache.get(src)
-                if old:
-                    _ics_cache[src] = (old[0], old[1], str(e))
+            _refresh_failed(src, e)
         finally:
             with _ics_lock:
                 _ics_refreshing.discard(src)
@@ -670,16 +759,15 @@ def _cached_ics(src):
     if hit:
         return hit
     p = _cache_path(src)
-    if os.path.exists(p):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                entry = (os.path.getmtime(p), parse_ics(f.read()), None)
-            with _ics_lock:
-                _ics_cache.setdefault(src, entry)
-            return entry
-        except Exception:
-            return None
-    return None
+    try:
+        with open(p, "r", encoding="utf-8", newline="") as f:
+            text = f.read()
+        _check_ics(text)
+        entry = (os.path.getmtime(p), parse_ics(text), None, {"hash": _ics_hash(text)})
+    except Exception:  # there is none, or it can't be used
+        return None
+    with _ics_lock:
+        return _ics_cache.setdefault(src, entry)
 
 
 def get_calendar_events(cfg, range_start, range_end, force=False):
@@ -701,9 +789,10 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
     if need_now:
         def grab(src):
             try:
-                _refresh_ics(src)
+                _refresh_ics(src, force)
             except Exception as e:
-                failed[src] = str(e)
+                failed[src] = str(e) or type(e).__name__
+                _refresh_failed(src, e)
         with ThreadPoolExecutor(max_workers=min(6, len(need_now))) as ex:
             list(ex.map(grab, need_now))
     problems = set()
@@ -726,10 +815,10 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
                 health_set("calendar:" + name, 'Calendar "%s" can\'t load' % name, failed[src])
             continue
         age = time.time() - cached[0]
-        if age > refresh and not force:
+        if (age > refresh or age < 0) and not force:  # below zero: the clock was ahead when it was saved
             _refresh_in_background(src)
         if failed.get(src) or cached[2] or age > max(refresh * 4, 900):
-            stale.append({"name": name, "saved": datetime.fromtimestamp(cached[0]).astimezone().isoformat(timespec="minutes")})
+            stale.append({"name": name, "saved": datetime.fromtimestamp(min(cached[0], time.time())).astimezone().isoformat(timespec="minutes")})
         if failed.get(src) or cached[2]:
             problems.add("calendar:" + name)
             health_set("calendar:" + name, 'Calendar "%s" can\'t refresh' % name, failed.get(src) or cached[2])
@@ -880,6 +969,7 @@ HEALTH_HINTS = {
     "battery": "Replace its battery soon.",
     "flights": "The free flight feeds are down or busy. It tries again by itself.",
     "updates": "Usually the internet. It tries again by itself.",
+    "zones": "Events from other time zones can show at the wrong hour. Run the installer again on this device, then restart it.",
     "data": "The file was damaged or replaced. Changes made after that backup may be missing. Older backups are in Settings, Updates and backups.",
     "data-lost": "There was no backup to use, so it starts empty. The damaged file is kept next to it on the device.",
     "rollback": "The new version didn't start properly. It won't install overnight again, but the next version will.",
@@ -889,6 +979,8 @@ HEALTH_HINTS = {
 def plain_error(e):
     """Turns a technical error into a few plain words for the health list."""
     t = str(e or "")
+    if "CERTIFICATE_VERIFY" in t:
+        return "Its security certificate couldn't be verified."
     m = re.search(r"HTTP Error (\d{3})|\b(40[134]|5\d\d)\b", t)
     code = m and (m.group(1) or m.group(2))
     if code == "404":
@@ -960,8 +1052,18 @@ def check_bridge():
     health_set("hue")
 
 
+def check_zones():
+    """Without the list of the world's time zones, an event in another zone shows at that zone's hour."""
+    try:
+        ZoneInfo("America/New_York")
+        health_set("zones")
+    except Exception:  # also when ZoneInfo itself is missing
+        health_set("zones", "Time zone data is missing")
+
+
 def health_worker():
     """Checks the Hue Bridge every two minutes, even when the Lights card isn't showing."""
+    check_zones()
     while True:
         try:
             check_bridge()
@@ -1253,7 +1355,7 @@ def family_events_in_range(range_start, range_end, name, color):
         except (KeyError, ValueError):
             continue
         r = {"UID": e["id"], "SUMMARY": e["title"], "LOCATION": e.get("location", ""),
-             "DESCRIPTION": e.get("description", ""), "exdates": [],
+             "DESCRIPTION": e.get("description", ""), "exdates": [], "rdates": [],
              "DTSTART": (s, e["allDay"]), "DTEND": (en, e["allDay"])}
         if e.get("rrule"):
             r["RRULE"] = e["rrule"]
@@ -3462,14 +3564,18 @@ def test_calendar_link(link):
     if not re.match(r"^(https?|webcal)://", link, re.I):
         return {"ok": False, "error": "Calendar links start with https:// or webcal://"}
     try:
-        raw = http_get(re.sub(r"^webcal://", "https://", link, flags=re.I), timeout=20).decode("utf-8", "replace")
+        raw = _download_ics(link)[0]
     except urllib.error.HTTPError as e:
         hint = " Copy the secret iCal address again; it may have been reset." if e.code in (401, 403, 404) else ""
         return {"ok": False, "error": f"The calendar service said no (error {e.code}).{hint}"}
     except Exception as e:
         return {"ok": False, "error": f"Couldn't reach that link: {e}"}
-    if "BEGIN:VCALENDAR" not in raw[:2000]:
+    if "BEGIN:VCALENDAR" not in raw:
         return {"ok": False, "error": "That link opens a web page, not a calendar feed. Use the iCal (.ics) address."}
+    try:
+        _check_ics(raw)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
     m = re.search(r"^X-WR-CALNAME:(.+)$", raw, re.M)
     today = date.today()
     count = len(events_in_range(parse_ics(raw), today, today + timedelta(days=30), "test", "#000"))
