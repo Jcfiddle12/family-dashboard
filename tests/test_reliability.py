@@ -218,18 +218,23 @@ class Calendars(base.Case):
         events, errors, stale = self.s.get_calendar_events(self.cfg, date(2026, 7, 1), date(2026, 8, 1), force)
         return [e["title"] for e in events], errors, [x["name"] for x in stale]
 
+    def wait(self, asked=0):
+        """Until the refresh in the background is done, and the server was asked that often."""
+        for _ in range(1000):
+            if len(self.asked) >= asked and not self.s._ics_refreshing:
+                return
+            time.sleep(0.01)
+        self.fail("no refresh")
+
     def refresh(self):
-        """Waits for the refresh that runs in the background."""
+        self.wait()  # for one that is still on its way
         with self.s._ics_lock:
             old = self.s._ics_cache.get(self.link)
             if old:
                 self.s._ics_cache[self.link] = (time.time() - 200,) + old[1:]
         before = len(self.asked)
         self.show()
-        for _ in range(500):
-            if len(self.asked) > before and not self.s._ics_refreshing:
-                break
-            time.sleep(0.01)
+        self.wait(before + 1)
         return self.show()
 
     def on_disk(self):
@@ -301,10 +306,7 @@ class Calendars(base.Case):
         self.s._ics_cache.clear()
         before = len(self.asked)
         self.show()
-        for _ in range(500):
-            if len(self.asked) > before and not self.s._ics_refreshing:
-                break
-            time.sleep(0.01)
+        self.wait(before + 1)
         self.assertEqual(len(self.asked), before + 1)
         self.assertLess(self.s._ics_cache[self.link][0], time.time() + 1)
 
