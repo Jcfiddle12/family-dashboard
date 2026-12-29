@@ -767,7 +767,7 @@ class Invites(MailCase):
             self.send(vevent("p1", "20270106T180000"))
             self.assertEqual(self.send(vevent("p1", "20270106T180000", "SEQUENCE:1", status), method=method, subject="Canceled: Practice", body="Practice is off. Wednesday Jan 6, 2027 6pm"), "removed")
             self.assertEqual(self.family()["events"], [])
-            self.assertEqual(self.log()[0]["result"], 'Removed 1 event, cancelled by the invite: "Practice" (Jan 6)')
+            self.assertEqual(self.log()[0]["result"], 'Removed 1 event: "Practice" (Jan 6)')
         self.assertEqual(self.send(vevent("other", "20270106T180000"), method="CANCEL"), "nothing")
         self.assertEqual(self.family()["events"], [])
         self.assertIn("isn't on the Family calendar", self.log()[0]["result"])
@@ -841,11 +841,19 @@ class Invites(MailCase):
         self.assertEqual([d for d, _ in self.days()], ["01-04T18:00", "01-18T18:00", "01-25T18:00"])
 
     def test_never_guesses_from_the_text_around_an_invite(self):
-        for ics in (invite("BEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT\r\n"), "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "garbage"):
+        for ics in (invite("BEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT\r\n"), invite(vevent("x", "20270106T180000"), vevent("y", "00010101T000000", zone=";TZID=Asia/Tokyo")), "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "garbage"):
             self.assertEqual(self.take("Meeting January 30", "January 30 at 3 PM", ics=ics), "no-date")
             self.assertIn("invite couldn't be read", self.log()[0]["result"])
         self.assertEqual(self.send(vevent("p1", "20270106T180000"), method="REPLY", subject="Accepted: Practice"), "nothing")
         self.assertEqual((self.family()["events"], self.log()[0]["status"]), ([], "done"))
+
+    def test_one_impossible_event_does_not_hide_the_family_calendar(self):
+        self.send(vevent("p1", "20270106T180000"))
+        data = self.family()
+        for rrule in ({}, {"rrule": "FREQ=YEARLY"}):
+            data["events"].append(dict(data["events"][0], id="bad%d" % len(rrule), start="0001-01-01T00:00:00+09:00", end="0001-01-01T01:00:00+09:00", **rrule))
+        put(self.dir, "family_calendar.json", data)
+        self.assertEqual(self.days(), [("01-06T18:00", "Practice")])
 
     def test_a_private_invite_that_was_emailed_shows_its_title(self):
         self.send(vevent("p1", "20270106T180000", "CLASS:PRIVATE", title="Gift shopping"))

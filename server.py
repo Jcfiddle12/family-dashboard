@@ -1407,7 +1407,7 @@ def family_events_in_range(range_start, range_end, name, color):
     for e in stored:
         try:
             raw.append(_family_raw(e))
-        except (KeyError, ValueError, TypeError):
+        except (KeyError, ValueError, TypeError, OverflowError):
             continue
     out = events_in_range(raw, range_start, range_end, name, color)
     for o in out:
@@ -1486,10 +1486,10 @@ def family_ics():
             if not e["allDay"]:  # a day on its own means the occurrence on that day
                 skipped = [x if isinstance(x, datetime) else datetime.combine(x, first.timetz()) for x in skipped]
             events.append((e, fmt(e["start"], e["allDay"], tz), fmt(e["end"], e["allDay"], tz), [fmt(x, e["allDay"], tz) for x in skipped]))
-        except (KeyError, ValueError, TypeError):
+        except (KeyError, ValueError, TypeError, OverflowError):
             continue
     for name, (tz, years) in sorted(zones.items()):
-        lines += _ics_timezone(name, tz, min(years), datetime.now().year + 5)
+        lines += _ics_timezone(name, tz, max(min(years), 1970), datetime.now().year + 5)
     for e, start, end, skipped in events:
         lines += ["BEGIN:VEVENT", f"UID:{e['id']}@family-dashboard", f"DTSTAMP:{now}",
                   "DTSTART" + start, "DTEND" + end,
@@ -1848,7 +1848,7 @@ def parse_with_claude(subject, body, cfg_inbox, now, zone=None):
                 out.append({"title": e.get("title") or clean_subject(subject), "allDay": True, "start": d1,
                             "end": d2 + timedelta(days=1), "location": e.get("location", ""),
                             "description": e.get("notes", "")})
-        except (KeyError, ValueError, TypeError):
+        except (KeyError, ValueError, TypeError, OverflowError):
             continue
     return out
 
@@ -2386,7 +2386,7 @@ def add_from_email(msg, cfg):
             if done["updated"]:
                 notes.append("Updated " + count(len(done["updated"])) + ": " + ", ".join(done["updated"][:5]))
             if done["removed"]:
-                notes.append("Removed " + count(len(done["removed"])) + ", cancelled by the invite: " + ", ".join(done["removed"][:5]))
+                notes.append("Removed " + count(len(done["removed"])) + ": " + ", ".join(done["removed"][:5]))
             moved.extend(done["moved"])
             outcome = "added" if added else "updated" if done["updated"] else "removed" if done["removed"] else "nothing"
             if outcome == "nothing":
@@ -2410,7 +2410,14 @@ def add_from_email(msg, cfg):
             return "no-date"
         _add_to_log(data, sender, subject, "; ".join(notes), added, person, status="review" if added and reason != "tag" else "done", reason=reason, preview=body)
         return outcome
-    outcome = change_family(save)
+    try:
+        outcome = change_family(save)
+    except NotSaved:
+        raise
+    except Exception as e:  # an invite with a day in the year 1, for example. Nothing of it was saved
+        _log("Couldn't use an emailed invite: %s" % e)
+        ics_parts, nothing, moved = [], "The invite couldn't be read, nothing added", []
+        outcome = change_family(save)
     for event_id, old, new in moved:
         try:
             move_overrides(event_id, old, new)
@@ -2621,10 +2628,12 @@ def check_imap(cfg):
         for num in (data[0].split() if data and data[0] else [])[:20]:
             msg = _imap_get(conn, num, "HEADER")  # only the headers, until it's clear who sent it
             try:
-                if msg and screen_email(msg, cfg) is None:
+                if msg is not None and screen_email(msg, cfg) is None:
                     msg = _imap_get(conn, num, "")
-                    if msg:
+                    if msg is not None:
                         add_from_email(msg, cfg)
+                if msg is None:
+                    continue  # the server didn't send it this time
             except NotSaved as e:  # it stays unread, and is tried again at the next check
                 unsaved = e
                 continue
