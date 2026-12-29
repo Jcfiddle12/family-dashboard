@@ -266,7 +266,7 @@ class Email(Case):
         with mock.patch.object(self.s.imaplib, "IMAP4_SSL") as ssl:
             ssl.return_value.search.return_value = ("OK", [b""])
             self.s.check_imap({"email_inbox": {"enabled": True, "username": "a@example.com", "app_password": "x", "imap_host": "mail.example.com"}})
-            self.assertEqual(ssl.call_args, mock.call("mail.example.com", 993, timeout=30))
+            self.assertEqual(ssl.call_args, mock.call("mail.example.com", 993, ssl_context=mock.ANY, timeout=30))
 
     def loops(self, n):
         """Runs the inbox worker's loop n times."""

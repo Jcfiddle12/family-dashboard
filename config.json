@@ -36,7 +36,7 @@
     "use_claude": false,
     "anthropic_api_key": "",
     "claude_model": "claude-haiku-5-5",
-    "bounce_unknown_senders": true,
+    "bounce_unknown_senders": false,
     "smtp_host": "smtp.gmail.com",
     "smtp_port": 465
   },

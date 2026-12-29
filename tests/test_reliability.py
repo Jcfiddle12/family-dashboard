@@ -357,7 +357,7 @@ class Spanish(base.Case):
             words = f.read()
         for text in ("Time zone data is missing", "The calendar service sent an empty answer.", "The link opened a web page, not a calendar.", "Only part of the calendar arrived.",
                      "This calendar is too large.", "Its security certificate couldn't be verified.") + tuple(self.s.HEALTH_HINTS.values()):
-            self.assertIn(json.dumps(text, ensure_ascii=False) + ":", words)
+            self.assertTrue(json.dumps(text, ensure_ascii=False) + ":" in words, text)
 
 
 if __name__ == "__main__":

@@ -295,8 +295,8 @@ const VIEWS = {
       <div class="item"><b>Who can send to it</b><div style="color:var(--muted);font-size:15px;margin-top:4px">${senders.length ? senders.join('<br>') : 'Add email addresses to people on the People step.'}</div>
         <label>Other allowed addresses (optional)<input type="email" id="emExtra" value="${esc((e.allowed_senders || []).join(', '))}" placeholder="shared@family.com" multiple></label>
         <div style="color:var(--muted);font-size:14px;margin-top:8px">Emails from anyone else are ignored and never show up on the dashboard. Put [Sam] or [Everyone] in the subject to file an event for someone else.</div>
-        <label class="toggle" style="font-size:16px;margin-top:6px">Reply to unknown senders that their email wasn't added<input type="checkbox" id="emBounce" ${e.bounce_unknown_senders === false ? '' : 'checked'}></label>
-        <div style="color:var(--muted);font-size:14px">At most once a day per sender. Newsletters and no-reply addresses never get a reply.</div></div>
+        <label class="toggle" style="font-size:16px;margin-top:6px">Reply to unknown senders that their email wasn't added<input type="checkbox" id="emBounce" ${e.bounce_unknown_senders ? 'checked' : ''}></label>
+        <div style="color:var(--muted);font-size:14px">At most once a day per sender, and 10 a day in total. Newsletters, no-reply addresses and senders the mail service can't confirm never get a reply.</div></div>
       <details><summary>Smarter reading with Claude (optional)</summary>
         <p style="color:var(--muted);font-size:15px;margin:4px 0 8px">The built-in reader handles most emails. For messy ones, Claude can read them instead. Needs an API key from console.anthropic.com; each email costs a fraction of a cent.</p>
         <label class="toggle" style="font-size:16px">Use Claude to read emails<input type="checkbox" id="emClaude" ${e.use_claude ? 'checked' : ''}></label>
