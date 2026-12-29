@@ -344,14 +344,9 @@ def parse_duration(value):
 
 
 def unfold_lines(text):
-    lines = []
     # not splitlines(), which also ends a line at rare characters that can be inside a title
-    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if raw.startswith((" ", "\t")) and lines:
-            lines[-1] += raw[1:]
-        else:
-            lines.append(raw)
-    return lines
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return re.sub(r"\n[ \t]", "", text).split("\n")  # a line that starts with a space goes on from the one before
 
 
 def split_prop(line):

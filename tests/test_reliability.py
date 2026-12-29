@@ -161,6 +161,12 @@ class Repeats(base.Case):
         self.assertEqual(self.starts(timed + "RDATE;VALUE=PERIOD:20260708T230000Z/PT2H", "2026-07-07", "2026-08-01"), ["2026-07-08T18:00"])
         self.assertEqual([e["title"] for e in self.events([timed + "SUMMARY:Dinner\u2028with \x85Sam"], "2026-07-01", "2026-08-01")], ["Dinner\u2028with \x85Sam"])
 
+    def test_a_line_in_very_many_pieces(self):
+        began = time.time()
+        got = self.events(["DTSTART;VALUE=DATE:20260706|SUMMARY:Long|DESCRIPTION:" + "|".join([" word"] * 300_000)], "2026-07-01", "2026-08-01")
+        self.assertEqual((got[0]["title"], len(got[0]["description"])), ("Long", 1_200_001))
+        self.assertLess(time.time() - began, 3)
+
     def test_missing_time_zone_data_shows(self):
         s = self.s
         s.check_zones()
