@@ -10,6 +10,7 @@ Then open http://localhost:8765 (it opens automatically by default).
 """
 
 import copy
+import functools
 import http.client
 import json
 import math
@@ -22,6 +23,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone, tzinfo
@@ -40,8 +42,21 @@ BUILD_CHANNEL = "dev"  # "dev" or "live"; make_release.py sets it for the branch
 USER_AGENT = "FamilyDashboard/%s (personal home display)" % APP_VERSION
 
 
+_config_lock = threading.RLock()  # held from reading config.json until the change to it is saved
+
+
 def load_config():
     return read_data(CONFIG_PATH)
+
+
+def changes_config(fn):
+    """For everything that loads the settings, changes them and saves them: one at a time, or one change
+    undoes the other. When data files are locked too, this lock comes first."""
+    @functools.wraps(fn)
+    def locked(*args, **kwargs):
+        with _config_lock:
+            return fn(*args, **kwargs)
+    return locked
 
 
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -57,15 +72,37 @@ def read_json(path, default=None):
         return default
 
 
+def write_file(path, text):
+    """Writes through a temporary file, so a power cut never leaves half a file. Each write has a
+    temporary file of its own, so two at the same moment don't end up mixed together."""
+    tmp = "%s.%s.tmp" % (path, uuid.uuid4().hex[:8])
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())  # on the disk before it takes the old file's place
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_json(path, data, indent=1):
-    """Writes through a temporary file, so a power cut never leaves half a file."""
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=indent)
-        f.write("\n")
-        f.flush()
-        os.fsync(f.fileno())  # on the disk before it takes the old file's place
-    os.replace(tmp, path)
+    write_file(path, json.dumps(data, indent=indent) + "\n")
+
+
+def tidy_temp_files():
+    """A power cut in the middle of a write leaves its temporary file behind."""
+    for folder in (HERE, CACHE_DIR):
+        for name in os.listdir(folder) if os.path.isdir(folder) else ():
+            if re.search(r"\.[0-9a-f]{8}\.tmp$", name):
+                try:
+                    os.remove(os.path.join(folder, name))
+                except OSError:
+                    pass
 
 
 # What the family typed in. A damaged file is never treated as an empty one: the next save would
@@ -934,10 +971,14 @@ def health_worker():
 
 
 def _log(msg):
+    """Never raises: a log that can't be written, like on a full disk, must not stop what the dashboard was doing."""
     line = "%s %s" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg)
-    print(line, flush=True)
     LOG_LINES.append(line)
     del LOG_LINES[:-200]
+    try:
+        print(line, flush=True)
+    except Exception:
+        pass
 
 
 def without_secrets(text, cfg):
@@ -1063,7 +1104,6 @@ import email
 import email.message
 import email.policy
 import imaplib
-import uuid
 from email.utils import parseaddr
 
 FAMILY_PATH = os.path.join(HERE, "family_calendar.json")
@@ -1812,6 +1852,7 @@ def clean_people(people_in):
     return people
 
 
+@changes_config
 def save_people(people_in, senders_in):
     cfg = load_config()
     people = clean_people(people_in)
@@ -1926,11 +1967,9 @@ def inbox_worker():
         except imaplib.IMAP4.error as e:
             health_set("email", "Email sign-in failed", e)
             _log("Email sign-in problem: %s" % e)
-            last_imap = time.time()
         except Exception as e:
             health_set("email", "Email forwarding can't connect", e, "email-net")
             _log("Email check problem: %s" % e)
-            last_imap = time.time()
         time.sleep(20)
 
 
@@ -2064,9 +2103,10 @@ def hue_pair(ip=None):
             continue
         r = r[0] if isinstance(r, list) and r else {}
         if "success" in r:
-            cfg = load_config()
-            cfg["hue"] = {"bridge_ip": addr, "username": r["success"]["username"], "rooms": []}
-            write_config(cfg)
+            with _config_lock:
+                cfg = load_config()
+                cfg["hue"] = {"bridge_ip": addr, "username": r["success"]["username"], "rooms": []}
+                write_config(cfg)
             return {"ok": True, "bridge_ip": addr}
         err = r.get("error") or {}
         if err.get("type") == 101:
@@ -2075,6 +2115,7 @@ def hue_pair(ip=None):
     return {"ok": False, "error": last}
 
 
+@changes_config
 def hue_forget():
     cfg = load_config()
     cfg.pop("hue", None)
@@ -2083,11 +2124,12 @@ def hue_forget():
 
 
 def hue_set_rooms(rooms):
-    cfg = load_config()
-    h = dict(cfg.get("hue") or {})
-    h["rooms"] = [str(r)[:8] for r in (rooms or []) if re.fullmatch(r"\d{1,6}", str(r))][:12]
-    cfg["hue"] = h
-    write_config(cfg)
+    with _config_lock:
+        cfg = load_config()
+        h = dict(cfg.get("hue") or {})
+        h["rooms"] = [str(r)[:8] for r in (rooms or []) if re.fullmatch(r"\d{1,6}", str(r))][:12]
+        cfg["hue"] = h
+        write_config(cfg)
     return hue_status()
 
 
@@ -2524,7 +2566,7 @@ def restore_backup(name):
     if not os.path.exists(path):
         raise ValueError("That backup is gone.")
     backup_now("before-restore")
-    with _maint_lock, zipfile.ZipFile(path) as z:
+    with _config_lock, _family_lock, _ov_lock, _board_lock, _maint_lock, zipfile.ZipFile(path) as z:
         for f in z.namelist():
             if f in DATA_FILES:
                 data = z.read(f)
@@ -2616,23 +2658,24 @@ def check_export(data):
 def import_settings(data):
     """Replaces what is set up on this device with an export, after a backup, and restarts."""
     files = check_export(data)
-    own = load_config()
-    cfg = {k: v for k, v in files["config.json"].items() if k not in DEVICE_SETTINGS}
-    cfg.update({k: own[k] for k in DEVICE_SETTINGS if k in own})
+    def with_own(own):
+        cfg = {k: v for k, v in files["config.json"].items() if k not in DEVICE_SETTINGS}
+        cfg.update({k: own[k] for k in DEVICE_SETTINGS if k in own})
+        return cfg
     program = {}
     for rel in _code_paths():
         with open(os.path.join(HERE, *rel.split("/")), "rb") as f:
             program[rel] = f.read()
     try:
-        try_out(program, APP_VERSION, cfg, data=files)
+        try_out(program, APP_VERSION, with_own(load_config()), data=files)
     except ValueError:
         raise ValueError("The dashboard couldn't start with those settings, so nothing was changed.")
     backup_now("before-import")
-    with _family_lock, _ov_lock, _board_lock:
+    with _config_lock, _family_lock, _ov_lock, _board_lock:
         for name in EXPORT_FILES:
             if name != "config.json":
                 write_json(os.path.join(HERE, name), files[name], indent=2)
-    write_config(cfg)  # last, so an import cut short by a power failure isn't taken for a finished one
+        write_config(with_own(load_config()))  # last, so an import cut short by a power failure isn't taken for a finished one
     _log("Settings imported from an export made by version %s" % str(data.get("version"))[:12])
     schedule_restart()
     return {"ok": True}
@@ -3245,11 +3288,12 @@ def apply_timezone(cfg):
 
 
 def write_config(cfg):
-    write_json(CONFIG_PATH, cfg, indent=2)
-    try:
-        write_json(CONFIG_COPY, cfg, indent=2)
-    except OSError:
-        pass
+    with _config_lock:
+        write_json(CONFIG_PATH, cfg, indent=2)
+        try:
+            write_json(CONFIG_COPY, cfg, indent=2)
+        except OSError:
+            pass
 
 
 def setup_view(cfg):
@@ -3283,6 +3327,7 @@ def clean_filters(items):
     return out[:20]
 
 
+@changes_config
 def save_setup(new):
     """Checks the wizard's answers and writes them into config.json. Returns (cfg, errors)."""
     cfg = load_config()
@@ -3816,6 +3861,7 @@ def main():
     if settle_update():
         time.sleep(30)  # the restart is on its way
         return
+    tidy_temp_files()
     cfg = check_settings_file()
     if not cfg.get("setup_complete"):
         whats_new_seen()  # nothing is new on a new tablet
