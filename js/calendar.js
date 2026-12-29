@@ -265,16 +265,27 @@ function saveAdd(){
   var lastAdded=null;
   api.addFamily(body).then(function(r){
     var ev=r&&r.event,fam=familyCal();lastAdded=ev&&ev.id||null;
+    // the event itself is saved by now: if only its filters fail, saving again would add it twice
     var tag=ev&&fam&&addPicked.length?api.saveOverride({key:fam.name+"|"+(ev.uid||ev.id),filters:addPicked}):Promise.resolve();
-    return tag;
-  }).then(function(){
-    if(addFromInbox){api.inboxAction(addFromInbox,"dismiss",{note:"Added by hand"}).then(loadInbox);addFromInbox=null}
-    $("modal").hidden=true;anchor=d;loadEvents();toast("Added "+title,lastAdded?function(){var id=lastAdded;api.delFamily(id).then(function(){loadEvents()})}:null)})
-    .catch(function(err){$("fErr").textContent="Could not save: "+err.message;$("saveEv").disabled=false});
+    return tag.then(function(){return true},function(){return false});
+  }).then(function(tagged){
+    $("modal").hidden=true;anchor=d;loadEvents();
+    if(tagged)toast("Added "+title,lastAdded?function(){var id=lastAdded;api.delFamily(id).then(function(){loadEvents()},saveFailed)}:null);
+    else toast("Added, but its filters weren't saved. Tap the event to set them.");
+    if(addFromInbox){api.inboxAction(addFromInbox,"dismiss",{note:"Added by hand"}).then(loadInbox,saveFailed);addFromInbox=null}
+  }).catch(function(){if($("fErr"))$("fErr").textContent="Couldn't save that. Try again.";if($("saveEv"))$("saveEv").disabled=false;saveFailed()});
 }
 function localIso(d){var o=-d.getTimezoneOffset(),sg=o>=0?"+":"-";o=Math.abs(o);
   return ymd(d)+"T"+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")+":00"+sg+String(Math.floor(o/60)).padStart(2,"0")+":"+String(o%60).padStart(2,"0")}
 document.addEventListener("keydown",function(e){if(e.key==="Enter"&&e.target&&e.target.id==="mealIn"){e.preventDefault();saveMeal(e.target.value.trim())}});
+/* when a save fails: say so and leave everything as it was, with typed text still there to try again */
+function saveFailed(){toast("Couldn't save that. Try again.")}
+// marks one button of a row as chosen; the answer puts the mark back where it was
+function choose(list,el){
+  var btns=[].slice.call(list),old=btns.filter(function(x){return x.getAttribute("aria-pressed")==="true"})[0];
+  function mark(y){btns.forEach(function(x){x.setAttribute("aria-pressed",x===y?"true":"false")})}
+  mark(el);return function(){mark(old)};
+}
 var toastTimer;
 function toast(msg,undo){
   var t=$("toast");t.innerHTML="";var sp=document.createElement("span");sp.textContent=msg;t.appendChild(sp);

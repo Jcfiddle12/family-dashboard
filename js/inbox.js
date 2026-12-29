@@ -2,7 +2,7 @@
 "use strict";
 /* ---------- Inbox panel: emails that need a look, and people & senders ---------- */
 var NEEDS_LOOK=["review","no-date"];
-var drawerTab="look",peopleData=null,peopleMsg="";
+var drawerTab="look",peopleData=null,peopleSaved=null,peopleMsg="";
 var SWATCHES=["#4f8cff","#e0569b","#2bb673","#e0913a","#8b6cf0","#1a9c9c","#c2412d","#64748b"];
 function cleanSubj(s){return String(s||"").replace(/\[[^\]]*\]|[@#][A-Za-z]+/g,"").replace(/^\s*((fwd?|fw|re)\s*:\s*)+/i,"").replace(/\s{2,}/g," ").trim()||"(no subject)"}
 function ago(iso){var m=Math.round((Date.now()-new Date(iso))/60000);if(m<1)return "just now";if(m<60)return m+" min ago";var h=Math.round(m/60);if(h<24)return h+" hr ago";var d=Math.round(h/24);return d+" day"+(d>1?"s":"")+" ago"}
@@ -32,7 +32,7 @@ function lookHTML(){
 }
 function loadPeople(){
   peopleData=null;peopleMsg="";
-  api.people().then(function(d){peopleData={people:d.people||[],allowed_senders:d.allowed_senders||[]};renderDrawer()})
+  api.people().then(function(d){peopleData={people:d.people||[],allowed_senders:d.allowed_senders||[]};peopleSaved=JSON.stringify(peopleData);renderDrawer()})
     .catch(function(e){peopleMsg=/403/.test(e.message)||/device itself/.test(e.message)?"People and senders can only be changed on the dashboard screen itself.":"Couldn't load people: "+e.message;renderDrawer()});
 }
 function peopleHTML(){
@@ -53,13 +53,17 @@ function peopleHTML(){
   (peopleMsg?'<div class="dr-note" style="font-weight:600;color:var(--ink)">'+esc(peopleMsg)+'</div>':"");
   return html;
 }
-function savePeopleNow(note){
+// typed: what someone just typed into a form here, put back if it couldn't be saved
+function savePeopleNow(note,typed){
   var sent=JSON.parse(JSON.stringify(peopleData));
   return api.savePeople(sent).then(function(d){
-    peopleData={people:d.people,allowed_senders:d.allowed_senders};peopleMsg=note||"Saved";
+    peopleData={people:d.people,allowed_senders:d.allowed_senders};peopleSaved=JSON.stringify(peopleData);peopleMsg=note||"Saved";
     cfg.people=d.people.map(function(p){return {name:p.name,color:p.color}});
     renderDrawer();loadEvents();
-  }).catch(function(e){peopleMsg="Couldn't save: "+e.message;renderDrawer()});
+  }).catch(function(){
+    peopleData=JSON.parse(peopleSaved);peopleMsg="Couldn't save that. Try again.";renderDrawer();saveFailed();
+    var box=typed&&$("drBody").querySelector(typed.form);if(box)box.querySelector("input").value=typed.text;
+  });
 }
 var EMAIL_OK=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 function emailTaken(m){m=m.toLowerCase();return peopleData.people.some(function(p){return p.emails.indexOf(m)>=0})||peopleData.allowed_senders.indexOf(m)>=0}
@@ -67,14 +71,14 @@ $("inboxBtn").onclick=function(){openDrawer("look")};
 $("drClose").onclick=closeDrawer;$("scrim").onclick=closeDrawer;
 $("tabLook").onclick=function(){drawerTab="look";renderDrawer()};
 $("tabPeople").onclick=function(){drawerTab="people";loadPeople();renderDrawer()};
-$("tabHidden").onclick=function(){drawerTab="hidden";api.overrides().then(function(r){overrides=r.overrides||{};renderDrawer()});renderDrawer()};
+$("tabHidden").onclick=function(){drawerTab="hidden";api.overrides().then(function(r){overrides=r.overrides||{};renderDrawer()}).catch(function(){});renderDrawer()};
 $("drBody").addEventListener("click",function(e){
   var b=e.target.closest("button");if(!b)return;
   var after=function(){return loadInbox()};
-  if(b.dataset.whoAssign){var box=b.closest("[data-assign]");api.inboxAction(box.dataset.assign,"assign",{person:b.dataset.whoAssign}).then(function(){toast("Filed for "+b.dataset.whoAssign);loadEvents();after()});return}
-  if(b.dataset.keep){api.inboxAction(b.dataset.keep,"assign",{person:b.dataset.person}).then(after);return}
-  if(b.dataset.dismiss){api.inboxAction(b.dataset.dismiss,"dismiss",{}).then(after);return}
-  if(b.dataset.unhide){api.saveOverride({key:b.dataset.unhide,hidden:false}).then(function(r){overrides=r.overrides||{};renderDrawer();loadEvents();toast("Shown again")});return}
+  if(b.dataset.whoAssign){var box=b.closest("[data-assign]");api.inboxAction(box.dataset.assign,"assign",{person:b.dataset.whoAssign}).then(function(){toast("Filed for "+b.dataset.whoAssign);loadEvents();after()},saveFailed);return}
+  if(b.dataset.keep){api.inboxAction(b.dataset.keep,"assign",{person:b.dataset.person}).then(after,saveFailed);return}
+  if(b.dataset.dismiss){api.inboxAction(b.dataset.dismiss,"dismiss",{}).then(after,saveFailed);return}
+  if(b.dataset.unhide){api.saveOverride({key:b.dataset.unhide,hidden:false}).then(function(r){overrides=r.overrides||{};renderDrawer();loadEvents();toast("Shown again")},saveFailed);return}
   if(b.dataset.addit){var it=inboxLog.filter(function(l){return l.id===b.dataset.addit})[0];closeDrawer();showAdd({title:cleanSubj(it.subject),person:it.person,inboxId:it.id});return}
   if(!peopleData)return;
   if(b.dataset.rmperson!==undefined){
@@ -93,14 +97,14 @@ $("drBody").addEventListener("submit",function(e){
     if(!EMAIL_OK.test(v)){peopleMsg="That email address doesn't look right.";renderDrawer();return}
     if(emailTaken(v)){peopleMsg=v+" is already on the list.";renderDrawer();return}
     if(f.id==="addSenderForm")peopleData.allowed_senders.push(v);else peopleData.people[+f.dataset.addmail].emails.push(v);
-    savePeopleNow("Added "+v);return;
+    savePeopleNow("Added "+v,{form:f.id==="addSenderForm"?"#addSenderForm":'[data-addmail="'+f.dataset.addmail+'"]',text:v});return;
   }
   if(f.id==="addPersonForm"){
     if(/^everyone$/i.test(v)){peopleMsg='"Everyone" is already used for family events.';renderDrawer();return}
     if(peopleData.people.some(function(p){return p.name.toLowerCase()===v.toLowerCase()})){peopleMsg=v+" is already here.";renderDrawer();return}
     var used=peopleData.people.map(function(p){return p.color}).concat([everyoneColor()]);
     peopleData.people.push({name:v,color:SWATCHES.filter(function(c){return used.indexOf(c)<0})[0]||SWATCHES[0],emails:[]});
-    savePeopleNow("Added "+v);
+    savePeopleNow("Added "+v,{form:"#addPersonForm",text:v});
   }
 });
 
@@ -160,15 +164,14 @@ function customizeHTML(ev){
 }
 function custKey(){var all=$("evAll")&&$("evAll").checked;return all?sheetEv.skey:sheetEv.key}
 function custSave(change,btn){
-  var box=btn.parentNode;
-  box.querySelectorAll("button").forEach(function(x){x.setAttribute("aria-pressed",x===btn?"true":"false")});
+  var back0=choose(btn.parentNode.querySelectorAll("button"),btn),first=Promise.resolve();
   var body=Object.assign({key:custKey()},change),prevOv=Object.assign({},overrides[body.key]||{});
   // switching to "every repeat" clears this one's own setting so the series one shows
-  if($("evAll")&&$("evAll").checked){var clear={key:sheetEv.key};Object.keys(change).forEach(function(k){clear[k]=null});api.saveOverride(clear)}
-  api.saveOverride(body).then(function(){
-    if("emoji" in change){sheetEv.emoji=change.emoji||"";$("evTitle").textContent=dispTitle(sheetEv)}
+  if($("evAll")&&$("evAll").checked){var clear={key:sheetEv.key};Object.keys(change).forEach(function(k){clear[k]=null});first=api.saveOverride(clear)}
+  first.then(function(){return api.saveOverride(body)}).then(function(){
+    if("emoji" in change&&$("evTitle")){sheetEv.emoji=change.emoji||"";$("evTitle").textContent=dispTitle(sheetEv)}
     loadEvents();
     var back={key:body.key};Object.keys(change).forEach(function(k){back[k]=prevOv[k]||null});
-    toast("emoji" in change?"Emoji changed":"Color changed",function(){api.saveOverride(back).then(function(){$("modal").hidden=true;loadEvents()})});
-  });
+    toast("emoji" in change?"Emoji changed":"Color changed",function(){api.saveOverride(back).then(function(){$("modal").hidden=true;loadEvents()},saveFailed)});
+  },function(){back0();saveFailed()});
 }

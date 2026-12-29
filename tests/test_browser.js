@@ -319,6 +319,63 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await q.goto(HOME); await q.waitForFunction(() => /unavailable/.test(document.getElementById('hueList').textContent));
       assert.deepStrictEqual(p.errors.concat(q.errors), []);
     }),
+    test('a save that fails says so, puts the old choice back and keeps what was typed', async () => {
+      const mail = { id: 'q1', status: 'review', subject: 'Game moved', person: 'Robin', reason: 'sender', from: 'robin@example.com', time: '2026-01-01T00:00:00-06:00', result: 'Added' }, tried = [];
+      const soon = new Date(Date.now() + 36e5).toISOString(), later = new Date(Date.now() + 72e5).toISOString();
+      const p = await open(async p => {
+        await p.route(HOME + '/api/**', async r => {
+          const at = new URL(r.request().url()).pathname;
+          if (r.request().method() !== 'GET') { tried.push(at); return tried.length % 2 ? r.abort() : r.fulfill({ status: 500, contentType: 'text/plain', body: 'oops' }); }
+          if (at === '/api/inbox') return r.fulfill({ json: { log: [mail] } });
+          if (at === '/api/overrides') return r.fulfill({ json: { overrides: { 'Family|gone': { hidden: true, title: 'Old thing' } } } });
+          if (at === '/api/board') return r.fulfill({ json: { board: { layout: ['clock', 'note', 'meals'], note: { text: 'Old note' }, meals: {}, meal_recent: [], countdown: {}, world: [] } } });
+          if (at === '/api/events') return r.fulfill({ json: { events: [{ uid: 'e1', id: 'e1', title: 'Recital', start: soon, end: later, allDay: false, calendar: 'Family', color: '#2bb673', person: 'Robin', editable: true }], errors: [] } });
+          if (at === '/api/config') { const c = await (await r.fetch()).json(); return r.fulfill({ json: Object.assign(c, { whats_new: false, language: 'en', filters: [{ name: 'Trips', color: '#4f8cff', emoji: '' }] }) }); }
+          return r.continue();
+        });
+      });
+      await p.goto(HOME); await p.waitForFunction(() => events.length === 1 && document.getElementById('place').textContent === 'My Home');
+      const fails = async (name, act, still, words) => {
+        await p.evaluate(() => { document.getElementById('toast').hidden = true; }); const n = tried.length;
+        await act(); await p.waitForFunction(w => !document.getElementById('toast').hidden && document.getElementById('toast').textContent === w, words || "Couldn't save that. Try again.", { timeout: 4000 }).catch(() => { throw new Error(name + ' said nothing'); });
+        assert.ok(tried.length > n, name); if (still) assert.ok(await still(), name + ' changed anyway');
+      };
+      const value = (sel, v) => async () => await p.isVisible('#modal') && await p.inputValue(sel) === v, on = sel => p.getAttribute(sel, 'aria-pressed').then(v => v === 'true');
+      const event = () => p.evaluate(() => showEvent(events[0])), card = name => p.evaluate(n => showCardColor(n), name);
+      await p.locator('.ml-row').first().click(); await p.fill('#mealIn', 'Lentil soup');
+      await fails('dinner', () => p.click('#mealSave'), value('#mealIn', 'Lentil soup'));
+      await fails('dinner, with Enter', () => p.press('#mealIn', 'Enter'), value('#mealIn', 'Lentil soup')); await p.click('#closeSheet');
+      await p.click('#noteEdit'); await p.fill('#noteIn', 'A new note'); await fails('note', () => p.click('#noteSave'), value('#noteIn', 'A new note')); await p.click('#closeSheet');
+      assert.strictEqual(await p.innerText('#noteText'), 'Old note');
+      await card('countdown'); await p.fill('#cdLabel', 'The beach'); await p.fill('#cdDateIn', '2030-01-02'); await fails('countdown', () => p.click('#cdSave'), value('#cdLabel', 'The beach'));
+      await card('world'); await p.selectOption('[data-wz="0"]', 'Europe/London'); await fails('cities', () => p.click('#wcSave'), value('[data-wz="0"]', 'Europe/London'));
+      await card('note'); await fails('layout', () => p.click('#wPick [data-widget=weather]'), () => p.isVisible('[data-card=note]'));
+      await fails('card color', () => p.click('#tintPick [data-tint="#c2412d"]'), () => on('#tintPick [data-tint=""]'));
+      await fails('strength', () => p.click('[data-strength=strong]'), () => p.evaluate(() => document.querySelector('[data-strength=soft]').classList.contains('on')));
+      await event(); await fails('for whom', () => p.click('[data-who=Everyone]'), () => on('[data-who=Robin]'));
+      await fails('event color', () => p.click('[data-evcolor="#c2412d"]'), () => on('[data-evcolor=""]'));
+      await fails('emoji', () => p.click('[data-evemoji]:not(.none)'), () => on('[data-evemoji=""]'));
+      await fails('filters', () => p.click('[data-evfilter]'), async () => !await on('[data-evfilter]'));
+      await fails('count down to this', () => p.click('#cdThis'));
+      await fails('hide', async () => { await p.click('#hideEv'); await p.click('#hideEv'); }, async () => await p.innerText('#hideEv') === 'Hide this entry');
+      await fails('delete', async () => { await p.click('#delEv'); await p.click('#delEv'); }, async () => await p.innerText('#delEv') === 'Delete', "Couldn't delete that. Try again."); await p.click('#closeSheet');
+      await p.click('#addBtn'); await p.fill('#fTitle', 'Swim meet'); await p.fill('#fLoc', 'North pool');
+      await fails('add', () => p.click('#saveEv'), async () => await value('#fTitle', 'Swim meet')() && await p.inputValue('#fLoc') === 'North pool' && await p.isEnabled('#saveEv')); await p.click('#closeSheet');
+      await p.click('#inboxBtn'); await fails('assign', () => p.click('[data-who-assign=Everyone]'), () => on('[data-who-assign=Robin]')); await fails('keep', () => p.click('[data-keep]'));
+      await p.click('#tabHidden'); await fails('show again', () => p.click('[data-unhide]'), () => p.isVisible('[data-unhide]'));
+      await p.click('#tabPeople'); await p.waitForSelector('#addPersonForm'); await p.fill('#addPersonForm input', 'Chris');
+      await fails('add a person', () => p.click('#addPersonForm button'), async () => await p.inputValue('#addPersonForm input') === 'Chris' && await p.locator('.pp').count() === 1);
+      await fails('person color', () => p.click('[data-pcolor="0"][data-color="#c2412d"]'), () => on('[data-pcolor="0"][data-color="#4f8cff"]'));
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('an event that was added is not added twice when only its filters fail', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      await p.evaluate(() => { window.added = 0; const was = api.addFamily; api.addFamily = b => { added++; return was(b); }; api.saveOverride = () => Promise.reject(new Error('x')); });
+      await p.click('#addBtn'); await p.fill('#fTitle', 'Swim meet'); await p.locator('[data-addfilter]').first().click(); await p.click('#saveEv');
+      await p.waitForFunction(() => /^Added, but its filters weren't saved/.test(document.getElementById('toast').textContent));
+      assert.strictEqual(await p.isVisible('#modal'), false); assert.strictEqual(await p.evaluate(() => added), 1);
+      assert.deepStrictEqual(p.errors, []);
+    }),
     test('Updates and backups says when it last checked and what it found', async () => {
       const p = await open(); let n = 0;
       await p.route(HOME + '/api/update', r => r.fulfill({ json: { current: '1.4.2', available: n ? '1.4.3' : null, source: n ? 'online' : null, notes: '', error: '', downgrade: false, checked: n++ ? 'Checked 9:42 PM, 1.4.3 is ready' : "Checked 9:41 PM, you're up to date" } }));

@@ -56,8 +56,8 @@ $("modal").onclick=function(e){
     }).catch(function(err){msg.textContent="Couldn't connect: "+err.message});
     return;
   }
-  if(id==="hueSaveRooms"){var ids=[].map.call(document.querySelectorAll("[data-huepick]:checked"),function(x){return x.getAttribute("data-huepick")});api.hueRooms(ids).then(function(r){hue=r;renderHue();toast("Rooms saved")});return}
-  if(id==="hueForget"){api.hueForget().then(function(){hue={paired:false};hueErr="";renderHue();drawHueBox()});return}
+  if(id==="hueSaveRooms"){var ids=[].map.call(document.querySelectorAll("[data-huepick]:checked"),function(x){return x.getAttribute("data-huepick")});api.hueRooms(ids).then(function(r){hue=r;renderHue();toast("Rooms saved")}).catch(saveFailed);return}
+  if(id==="hueForget"){api.hueForget().then(function(){hue={paired:false};hueErr="";renderHue();drawHueBox()}).catch(saveFailed);return}
   var jy=e.target.closest("[data-jy]");if(jy){jumpYear+=+jy.getAttribute("data-jy");drawJump();return}
   var jm=e.target.closest("[data-jm]");if(jm){anchor=new Date(jumpYear,+jm.getAttribute("data-jm"),1);view="month";$("modal").hidden=true;render();loadEvents();return}
   if(id==="jumpGo"){var jd=$("jumpDate").value;if(jd){anchor=parseDay(jd);view="day";$("modal").hidden=true;render();loadEvents()}return}
@@ -65,9 +65,9 @@ $("modal").onclick=function(e){
   if(sr){var hit=searchCache[+sr.getAttribute("data-srch")];$("modal").hidden=true;anchor=startOfDay(hit.s);view="day";render();
     loadEvents().then(function(){var m=events.filter(function(x){return x.key===hit.key})[0];if(m)showEvent(m)});return}
   var wb=e.target.closest("#wPick [data-widget]");
-  if(wb){var slot=$("sheet").getAttribute("data-cardname"),nw=wb.getAttribute("data-widget");if(nw!==slot)swapWidget(slot,nw).then(function(){showCardColor(nw)});return}
+  if(wb){var slot=$("sheet").getAttribute("data-cardname"),nw=wb.getAttribute("data-widget");if(nw!==slot)swapWidget(slot,nw).then(function(){showCardColor(nw)},saveFailed);return}
   if(id==="noteSave"){var prevNote=(board.note||{}).text||"",nv=$("noteIn").value;if(nv===prevNote){$("modal").hidden=true;return}
-    saveBoard({note:{text:nv}}).then(function(){$("modal").hidden=true;toast(nv?"Note saved":"Note cleared",function(){saveBoard({note:{text:prevNote}})})});return}
+    saveBoard({note:{text:nv}}).then(function(){$("modal").hidden=true;toast(nv?"Note saved":"Note cleared",function(){saveBoard({note:{text:prevNote}}).catch(saveFailed)})},saveFailed);return}
   if(id==="noteClear"){$("noteIn").value="";return}
   if(id==="noteEdit2"){editNote();return}
   var cm=e.target.closest("[data-cdmode]");
@@ -77,16 +77,16 @@ $("modal").onclick=function(e){
   if(id==="cdSave"){
     var mode=document.querySelector("#cdMode .on"),isF=mode&&mode.getAttribute("data-cdmode")==="filter",em=document.querySelector('#cdEmo [aria-pressed="true"]');
     if(!isF&&!$("cdDateIn").value){toast("Pick a date for the countdown.");return}
-    saveBoard({countdown:{mode:isF?"filter":"date",label:$("cdLabel").value.trim(),date:$("cdDateIn").value,emoji:em?em.getAttribute("data-cdemo"):"",filter:isF?$("cdFilterIn").value:""}}).then(function(){cdEvents=null;loadCountdownEvents();$("modal").hidden=true;toast("Countdown saved")});
+    saveBoard({countdown:{mode:isF?"filter":"date",label:$("cdLabel").value.trim(),date:$("cdDateIn").value,emoji:em?em.getAttribute("data-cdemo"):"",filter:isF?$("cdFilterIn").value:""}}).then(function(){cdEvents=null;loadCountdownEvents();$("modal").hidden=true;toast("Countdown saved")},saveFailed);
     return;
   }
   if(id==="wcSave"){
     var zs=[].map.call(document.querySelectorAll("[data-wz]"),function(sel){var z=ZONES.filter(function(o){return o[0]===sel.value})[0];return z?{zone:z[0],label:z[1]}:null}).filter(Boolean);
-    saveBoard({world:zs}).then(function(){$("modal").hidden=true;toast("Cities saved")});return;
+    saveBoard({world:zs}).then(function(){$("modal").hidden=true;toast("Cities saved")},saveFailed);return;
   }
   if(id==="cdThis"&&sheetEv){
     saveBoard({countdown:{mode:"date",label:sheetEv.title,date:ymd(sheetEv.s),emoji:sheetEv.emoji||"",filter:""}}).then(function(){
-      toast((board.layout||[]).indexOf("countdown")>=0?"Counting down to "+sheetEv.title:"Saved. Hold a card and pick Countdown to show it.")});
+      toast((board.layout||[]).indexOf("countdown")>=0?"Counting down to "+sheetEv.title:"Saved. Hold a card and pick Countdown to show it.")},saveFailed);
     return;
   }
   if(e.target.closest("#evCustom")&&sheetEv){
@@ -99,24 +99,26 @@ $("modal").onclick=function(e){
     var cn3=$("sheet").getAttribute("data-cardname"),tbtn=$("tintCustom"),card=document.querySelector('[data-card="'+cn3+'"]');
     if(!$("tintWheel").hidden){$("tintWheel").hidden=true;$("tintWheel").innerHTML="";applyCardColors();return}
     colorWheel($("tintWheel"),cardLook(cn3).color||"#4f8cff",function(hex){tbtn.style.setProperty("--cur",hex);card.setAttribute("data-tint","");card.style.setProperty("--tint",hex)},
-      function(hex){tbtn.style.setProperty("--cur",hex);document.querySelectorAll("#tintPick button").forEach(function(x){x.setAttribute("aria-pressed",x===tbtn?"true":"false")});saveCardColor(cn3,{color:hex})});
+      function(hex){tbtn.style.setProperty("--cur",hex);var back3=choose(document.querySelectorAll("#tintPick button"),tbtn);saveCardColor(cn3,{color:hex}).catch(function(){back3();applyCardColors();saveFailed()})});
     return;
   }
   var tb=e.target.closest("#tintPick [data-tint]");
-  if(tb){var cn=$("sheet").getAttribute("data-cardname"),was=cardLook(cn);document.querySelectorAll("#tintPick button").forEach(function(x){x.setAttribute("aria-pressed",x===tb?"true":"false")});
-    saveCardColor(cn,{color:tb.getAttribute("data-tint")}).then(function(){toast("Card color changed",function(){$("modal").hidden=true;saveCardColor(cn,{color:was.color,strong:was.strong})})});return}
+  if(tb){var cn=$("sheet").getAttribute("data-cardname"),was=cardLook(cn),back=choose(document.querySelectorAll("#tintPick button"),tb);
+    saveCardColor(cn,{color:tb.getAttribute("data-tint")}).then(function(){toast("Card color changed",function(){$("modal").hidden=true;saveCardColor(cn,{color:was.color,strong:was.strong}).catch(saveFailed)})},function(){back();saveFailed()});return}
   var sb=e.target.closest("#tintStrength [data-strength]");
-  if(sb){var cn2=$("sheet").getAttribute("data-cardname");document.querySelectorAll("#tintStrength button").forEach(function(x){x.classList.toggle("on",x===sb)});saveCardColor(cn2,{strong:sb.getAttribute("data-strength")==="strong"});return}
+  if(sb){
+    var cn2=$("sheet").getAttribute("data-cardname"),wasOn=document.querySelector("#tintStrength .on"),mark=function(y){document.querySelectorAll("#tintStrength button").forEach(function(x){x.classList.toggle("on",x===y)})};
+    mark(sb);saveCardColor(cn2,{strong:sb.getAttribute("data-strength")==="strong"}).catch(function(){mark(wasOn);saveFailed()});return;
+  }
   var fb=e.target.closest("[data-evfilter]");
   if(fb&&sheetEv){
-    fb.setAttribute("aria-pressed",fb.getAttribute("aria-pressed")==="true"?"false":"true");
+    var flip=function(){fb.setAttribute("aria-pressed",fb.getAttribute("aria-pressed")==="true"?"false":"true")};flip();
     var picked=[].map.call(document.querySelectorAll('#evFilters [aria-pressed="true"]'),function(x){return x.getAttribute("data-evfilter")});
     var body={key:custKey(),filters:picked};
-    if($("evAll")&&$("evAll").checked)api.saveOverride({key:sheetEv.key,filters:null});
-    api.saveOverride(body).then(function(){loadEvents().then(function(){
+    ($("evAll")&&$("evAll").checked?api.saveOverride({key:sheetEv.key,filters:null}):Promise.resolve()).then(function(){return api.saveOverride(body)}).then(function(){loadEvents().then(function(){
       var fresh=events.filter(function(x){return x.key===sheetEv.key})[0];
-      if(fresh){sheetEv.emoji=fresh.emoji;$("evTitle").textContent=dispTitle(fresh)}
-    })});
+      if(fresh&&$("evTitle")){sheetEv.emoji=fresh.emoji;$("evTitle").textContent=dispTitle(fresh)}
+    })},function(){flip();saveFailed()});
     return;
   }
   var eb=e.target.closest("[data-evemoji]");
@@ -126,21 +128,20 @@ $("modal").onclick=function(e){
     if(!hb.dataset.sure){hb.dataset.sure="1";hb.textContent="Tap again to hide";return}
     var hk=custKey();
     api.saveOverride({key:hk,hidden:true,title:dispTitle(sheetEv),date:ymd(sheetEv.s)}).then(function(){
-      $("modal").hidden=true;loadEvents();toast("Entry hidden",function(){api.saveOverride({key:hk,hidden:false}).then(function(){loadEvents()})});
-    });
+      $("modal").hidden=true;loadEvents();toast("Entry hidden",function(){api.saveOverride({key:hk,hidden:false}).then(function(){loadEvents()},saveFailed)});
+    },function(){hb.dataset.sure="";hb.textContent="Hide this entry";saveFailed()});
     return;
   }
   var wb=e.target.closest("[data-who]");
   if(wb){
-    var box=wb.parentNode;
-    box.querySelectorAll("[data-who]").forEach(function(x){x.setAttribute("aria-pressed",x===wb?"true":"false")});
-    if(box.id==="whoPick")api.setPerson(box.getAttribute("data-id"),wb.getAttribute("data-who")).then(function(){loadEvents()});
+    var box=wb.parentNode,undoPick=choose(box.querySelectorAll("[data-who]"),wb);
+    if(box.id==="whoPick")api.setPerson(box.getAttribute("data-id"),wb.getAttribute("data-who")).then(function(){loadEvents()},function(){undoPick();saveFailed()});
     return;
   }
   if(id==="delEv"){
     var b=e.target;
     if(!b.dataset.sure){b.dataset.sure="1";b.textContent="Tap again to delete";return}
-    api.delFamily(b.dataset.id).then(function(){$("modal").hidden=true;loadEvents();toast("Deleted")}).catch(function(){b.textContent="Could not delete"});
+    api.delFamily(b.dataset.id).then(function(){$("modal").hidden=true;loadEvents();toast("Deleted")}).catch(function(){b.dataset.sure="";b.textContent="Delete";toast("Couldn't delete that. Try again.")});
   }
 };
 $("sheet").addEventListener("submit",function(e){e.preventDefault();saveAdd()});
@@ -172,7 +173,8 @@ setInterval(function(){
   if(DEMO||!booted)return;
   fetch("/api/config",{cache:"no-store"}).then(function(r){
     if(!r.ok)throw 0;
-    if(downSince){location.reload()}
+    $("reconnect").hidden=true;
+    if(downSince&&$("modal").hidden&&$("drawer").hidden)location.reload();  // something half typed waits for its Save
   }).catch(function(){if(!downSince)downSince=Date.now();$("reconnect").hidden=Date.now()-downSince<20000});
 },10000);
 // a fresh start each night keeps the tablet's browser tidy
