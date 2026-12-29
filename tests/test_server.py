@@ -662,6 +662,7 @@ class Log(Case):
     def test_only_on_this_device(self):
         h = object.__new__(self.s.Handler)
         h.send_json = mock.Mock()
+        h.headers = {"Host": "localhost:8765"}
         for address, stopped in (("192.168.1.50", True), ("127.0.0.1", False)):
             h.client_address = (address, 5000)
             for path in ("/api/log", "/api/backups", "/api/backups/export", "/api/backups/import"):
@@ -779,7 +780,9 @@ class Running(unittest.TestCase):
         self.fail("version %s didn't show up:\n%s" % (version, open(os.path.join(self.tmp, "log")).read()[-2000:]))
 
     def check_kept(self):
-        self.assertEqual(get(self.app, "config.json"), self.cfg)
+        cfg = get(self.app, "config.json")
+        self.assertRegex(cfg.pop("feed_key"), r"^[\w-]{20,}$")  # made at the first start, for the phones' link
+        self.assertEqual(cfg, self.cfg)
         for name, data in DATA.items():
             self.assertEqual(get(self.app, name), data, name)
         self.assertEqual([p["name"] for p in self.call("GET", "/api/people")[1]["people"]], ["Alex", "Sam"])
@@ -936,11 +939,15 @@ def main():
         for path in ("/", "/api/setup", "/api/config", "/family.ics"):
             self.assertEqual(self.call("GET", path, None, {"Host": "example.com:%d" % self.port})[0], 403)
         self.check_kept()
-        for host in (home, "127.0.0.1:%d" % self.port, "192.168.1.20:8765", "[::1]:8765", "kitchen-pi", "kitchen-pi.local:8765"):
+        elsewhere = ("192.168.1.20:8765", "kitchen-pi", "kitchen-pi.local:8765")  # not how this device is opened
+        for host in elsewhere:
+            self.assertEqual(self.call("GET", "/api/config", None, {"Host": host})[0], 403, host)
+        put(self.app, "config.json", dict(self.cfg, wifi_dashboard=True))
+        for host in (home, "127.0.0.1:%d" % self.port, "[::1]:8765") + elsewhere:
             self.assertEqual(self.call("GET", "/api/config", None, {"Host": host})[0], 200, host)
             self.assertEqual(self.call("POST", "/api/board", note, {"Host": host, "Origin": "http://" + host, "Sec-Fetch-Site": "same-origin"})[0], 200, host)
         self.assertEqual(self.call("POST", "/api/board", note)[0], 200)  # not a browser
-        put(self.app, "config.json", dict(self.cfg, allowed_hosts=["dash.example.com"]))
+        put(self.app, "config.json", dict(self.cfg, wifi_dashboard=True, allowed_hosts=["dash.example.com"]))
         self.assertEqual(self.call("GET", "/api/config", None, {"Host": "dash.example.com"})[0], 200)
 
 

@@ -10,12 +10,16 @@ Then open http://localhost:8765 (it opens automatically by default).
 """
 
 import copy
+import hashlib
+import hmac
 import http.client
 import json
 import math
 import os
 import re
+import secrets
 import shutil
+import socket
 import sys
 import threading
 import time
@@ -44,7 +48,7 @@ def load_config():
     return read_data(CONFIG_PATH)
 
 
-HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}\Z")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -154,6 +158,9 @@ def check_settings_file():
     return data
 
 
+MAX_DOWNLOAD = 30_000_000  # bytes; a calendar or an update is far smaller
+
+
 def http_get(url, timeout=10, data=None, fresh=False):
     headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
     if fresh:
@@ -162,7 +169,17 @@ def http_get(url, timeout=10, data=None, fresh=False):
         headers["Pragma"] = "no-cache"
     req = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+        size, parts = getattr(r, "length", None), []
+        if size is not None and size <= MAX_DOWNLOAD:
+            return r.read()  # raises if it stops halfway
+        left = MAX_DOWNLOAD if size is None else 0  # some services don't say how much is coming
+        while left > 0:
+            part = r.read(min(left, 65536))
+            if not part:
+                return b"".join(parts)
+            parts.append(part)
+            left -= len(part)
+    raise ValueError("The answer was too big, so it wasn't used.")
 
 
 # ---------------------------------------------------------------------------
@@ -576,11 +593,16 @@ _ics_refreshing = set()
 
 
 def _cache_path(src):
-    import hashlib
     return os.path.join(CACHE_DIR, hashlib.sha1(src.encode("utf-8")).hexdigest()[:20] + ".ics")
 
 
+def clean_link(link):
+    """Phones like to write Https:// or WEBCAL://. Only the start of a link can safely change to small letters."""
+    return re.sub(r"^\s*[A-Za-z]+://", lambda m: m.group().strip().lower(), str(link or "").strip())
+
+
 def _download_ics(src):
+    src = clean_link(src)
     if src.startswith(("http://", "https://", "webcal://")):
         return http_get(src.replace("webcal://", "https://", 1), timeout=20, fresh=True).decode("utf-8", "replace")
     path = src if os.path.isabs(src) else os.path.join(HERE, src)
@@ -666,7 +688,7 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
             try:
                 _refresh_ics(src)
             except Exception as e:
-                failed[src] = str(e)
+                failed[src] = without_secrets(e, cfg)
         with ThreadPoolExecutor(max_workers=min(6, len(need_now))) as ex:
             list(ex.map(grab, need_now))
     problems = set()
@@ -695,7 +717,7 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
             stale.append({"name": name, "saved": datetime.fromtimestamp(cached[0]).astimezone().isoformat(timespec="minutes")})
         if failed.get(src) or cached[2]:
             problems.add("calendar:" + name)
-            health_set("calendar:" + name, 'Calendar "%s" can\'t refresh' % name, failed.get(src) or cached[2])
+            health_set("calendar:" + name, 'Calendar "%s" can\'t refresh' % name, failed.get(src) or without_secrets(cached[2], cfg))
         try:
             found = events_in_range(cached[1], range_start, range_end, name, color)
             if cal.get("person"):
@@ -944,10 +966,10 @@ def without_secrets(text, cfg):
     """Takes out saved passwords and keys, and everything in a link but the site's name (calendar links are private)."""
     inbox, text = cfg.get("email_inbox") or {}, str(text)
     password = str(inbox.get("app_password") or "")
-    secrets = [password, password.replace(" ", ""), inbox.get("anthropic_api_key"), (cfg.get("hue") or {}).get("username")]
+    private = [password, password.replace(" ", ""), inbox.get("anthropic_api_key"), (cfg.get("hue") or {}).get("username"), cfg.get("feed_key")]
     for c in cfg.get("calendars", []):
-        secrets += [part for part in re.split(r"[/?&=]", re.sub(r"^\w+://[^/]*", "", str(c.get("ics") or ""))) if len(part) >= 16]
-    for s in sorted({str(s).strip() for s in secrets if s}, key=len, reverse=True):
+        private += [part for part in re.split(r"[/?&=]", re.sub(r"^\w+://[^/]*", "", str(c.get("ics") or ""))) if len(part) >= 16]
+    for s in sorted({str(s).strip() for s in private if s}, key=len, reverse=True):
         if len(s) >= 6:
             text = text.replace(s, "[hidden]")
     return re.sub(r"(?i)\b((?:https?|webcals?)://)(?:[^/\s@]*@)?([^/\s?#]+)\S*", r"\1\2", text)
@@ -969,7 +991,8 @@ def fetch_aircraft(cfg, lat, lon, radius_nm):
         sources.sort(key=lambda s: s[0] != good)
     problems = []
     for name, template in sources:
-        url = template.format(lat=round(lat, 4), lon=round(lon, 4), radius_nm=radius_nm)
+        # rounded to about half a mile, so the feeds don't learn the exact address
+        url = template.format(lat=round(lat, 2), lon=round(lon, 2), radius_nm=radius_nm)
         try:
             raw = json.loads(http_get(url, timeout=8))
             if not isinstance(raw, dict) or not ("ac" in raw or "aircraft" in raw):
@@ -1000,7 +1023,8 @@ def get_flights(cfg):
     loc = cfg["location"]
     lat, lon = float(loc["lat"]), float(loc["lon"])
     radius = float(fc.get("radius_miles", 10))
-    aircraft, source = fetch_aircraft(cfg, lat, lon, max(1, math.ceil(radius / 1.15078)))
+    # asks for a mile more, because the feeds get a rounded position; the exact distance is worked out below
+    aircraft, source = fetch_aircraft(cfg, lat, lon, math.ceil((radius + 1) / 1.15078))
 
     rows = []
     for a in aircraft:
@@ -2434,8 +2458,18 @@ def _listed(text):
     return [n for n in names if not _is_kept(n)]
 
 
+MAX_FILES, MAX_UNPACKED = 2000, 60_000_000  # a build has about 30 files and 1 MB
+
+
+def check_size(z):
+    """A small zip can hold gigabytes. Reading a file from a zip never gives more than the size listed here."""
+    if len(z.infolist()) > MAX_FILES or sum(i.file_size for i in z.infolist()) > MAX_UNPACKED:
+        raise ValueError("That zip is too big to be an update, so it wasn't installed.")
+
+
 def build_files(z):
     """The program files in a build's zip: {path in the app folder: content}."""
+    check_size(z)
     names = [n for n in z.namelist() if not n.endswith("/")]
     top = min((n[:-len("server.py")] for n in names if n.rsplit("/", 1)[-1] == "server.py"), key=len, default="")
     if top + FILE_LIST in names:
@@ -2529,7 +2563,11 @@ def restore_backup(name):
             if f in DATA_FILES:
                 data = z.read(f)
                 if f.endswith(".json"):
-                    json.loads(data.decode("utf-8"))  # refuse a broken file
+                    saved = json.loads(data.decode("utf-8"))  # refuse a broken file
+                if f == "config.json" and isinstance(saved, dict) and not saved.get("feed_key"):
+                    # from before there was a key for the phones' link; the phones have today's
+                    now = load_config()
+                    data = json.dumps(dict(saved, **{k: now[k] for k in PHONE_SETTINGS if k in now}), indent=2).encode("utf-8")
                 tmp = os.path.join(HERE, f + ".tmp")
                 with open(tmp, "wb") as out:
                     out.write(data)
@@ -2549,12 +2587,15 @@ EXPORT_FILES = {  # what is in each file, so that a damaged export is never impo
     "board.json": {"layout": [str], "note": dict, "meals": dict, "meal_recent": [dict], "countdown": dict, "world": [dict]},
 }
 # how this one device is reached; an import leaves these alone
-DEVICE_SETTINGS = ("port", "host", "open_browser", "allow_remote_setup", "allowed_hosts")
+PHONE_SETTINGS = ("feed_key", "feed_old_link", "wifi_dashboard")
+DEVICE_SETTINGS = ("port", "host", "open_browser", "allow_remote_setup", "allowed_hosts") + PHONE_SETTINGS
 
 
 def export_settings():
+    files = {name: read_data(os.path.join(HERE, name)) for name in EXPORT_FILES}
+    files["config.json"] = {k: v for k, v in files["config.json"].items() if k not in PHONE_SETTINGS}
     return {"app": "Family Dashboard", "format": 1, "version": APP_VERSION, "made": datetime.now().astimezone().isoformat(timespec="minutes"),
-            "files": {name: read_data(os.path.join(HERE, name)) for name in EXPORT_FILES}}
+            "files": files}
 
 
 def export_name():
@@ -2610,7 +2651,41 @@ def check_export(data):
     if wrong:
         _log("Import refused, something is wrong with: " + "; ".join(wrong[:3])[:200])
         raise ValueError("That settings file is damaged, so nothing was changed.")
-    return {name: files[name] for name in EXPORT_FILES}
+    files = {name: files[name] for name in EXPORT_FILES}
+    for c in files["config.json"].get("calendars", []):
+        if not _usable_link(c.get("ics")):
+            raise ValueError("The calendar \"%s\" in that file has a link that can't be used, so nothing was changed." % _clean_str(c.get("name"), 40))
+    return _clean_import(files)
+
+
+def _usable_link(link):
+    """A calendar's link, or a file kept in the app folder. Never another file on the device."""
+    link = clean_link(link)
+    if not link or re.match(r"(https?|webcal)://", link):
+        return True
+    inside = os.path.realpath(HERE) + os.sep
+    return "://" not in link and os.path.realpath(os.path.join(HERE, link)).startswith(inside)
+
+
+def _clean_import(files):
+    """Colors end up in the page's styles, so anything that isn't a color goes back to the usual one."""
+    files = copy.deepcopy(files)
+    cfg = files["config.json"]
+    for kind, usual in (("people", "#4f8cff"), ("calendars", "#4f8cff"), ("filters", "")):
+        for item in cfg.get(kind, []):
+            if "color" in item and not HEX_RE.match(str(item["color"] or usual or "#000000")):
+                item["color"] = usual
+    for entry in files["overrides.json"].values():
+        if "color" in entry and not HEX_RE.match(str(entry["color"])):
+            del entry["color"]
+    for c in cfg.get("calendars", []):
+        if c.get("ics"):
+            c["ics"] = clean_link(c["ics"])
+    if "flights" in cfg:  # shown as they are on the screen
+        cfg["flights"] = {k: v for k, v in cfg["flights"].items() if k not in ("radius_miles", "refresh_seconds", "max_shown") or isinstance(v, (int, float))}
+    if cfg.get("update_url") and not clean_link(cfg["update_url"]).startswith("https://"):
+        del cfg["update_url"]  # back to the usual channel
+    return files
 
 
 def import_settings(data):
@@ -2641,6 +2716,12 @@ def import_settings(data):
 _update_state = {"checked": 0, "available": None, "installing": False, "tries": ("", 0), "last": None}
 
 
+def _for_the_dot(info):
+    """The version the orange dot is for, which may also install overnight. Going back to Live, or a zip that some
+    app or person put in Downloads, is only offered in Settings."""
+    return None if info.get("downgrade") or info.get("source") == "downloads" else info.get("available")
+
+
 def daily_update_check(cfg, now):
     """Checks for a new version once a day. Installs it between 3 and 5 AM when Settings allows."""
     # once a day, plus a fresh look when the overnight install window opens, so a build
@@ -2650,8 +2731,7 @@ def daily_update_check(cfg, now):
         _update_state["checked"] = time.time()
         try:
             info = check_update(cfg)
-            # going back to Live is only offered in Settings, never installed or flagged on its own
-            _update_state["available"] = None if info.get("downgrade") else info.get("available")
+            _update_state["available"] = _for_the_dot(info)
             if _update_state["available"]:
                 _log("Version %s is available" % _update_state["available"])
         except Exception as e:
@@ -2664,9 +2744,9 @@ def daily_update_check(cfg, now):
         _update_state["installing"] = True
         _update_state["tries"] = (now.strftime("%Y-%m-%d"), tries + 1)
         try:
-            if check_update(cfg).get("downgrade"):
+            if not _for_the_dot(check_update(cfg)):
                 raise ValueError("not an update")
-            apply_update(cfg)
+            apply_update(cfg, overnight=True)
         except Exception as e:
             _update_state["installing"] = False
             _log("Overnight update failed: %s" % e)
@@ -2704,15 +2784,20 @@ def _version_tuple(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v))[:4]) or (0,)
 
 
+def _code_version(code):
+    m = re.search(r'APP_VERSION = "([^"]+)"', code.decode("utf-8", "replace"))
+    return m.group(1) if m else "1.0"
+
+
 def _zip_version(data):
     import zipfile, io
     with zipfile.ZipFile(io.BytesIO(data)) as z:
+        check_size(z)
         names = z.namelist()
         srv = [n for n in names if n.rsplit("/", 1)[-1] == "server.py"]
         if not srv:
             raise ValueError("That zip doesn't contain the dashboard.")
-        m = re.search(r'APP_VERSION = "([^"]+)"', z.read(srv[0]).decode("utf-8", "replace"))
-        return m.group(1) if m else "1.0"
+        return _code_version(z.read(srv[0]))
 
 
 RETIRED = {"1.5"}  # an early Dev build whose number is higher than the builds that replaced it
@@ -2735,6 +2820,8 @@ def _download_candidates():
     for p in set(found):
         # several versions can sit in Downloads; the highest version number wins, then the newest file
         try:
+            if os.path.getsize(p) > MAX_DOWNLOAD:
+                continue
             with open(p, "rb") as fh:
                 v = _zip_version(fh.read())
         except Exception:
@@ -2753,8 +2840,22 @@ def update_channel(cfg):
     return "dev" if cfg.get("update_channel") == "dev" else "live"
 
 
+def _manifest(url):
+    man = json.loads(http_get(url, timeout=12, fresh=True).decode("utf-8"))
+    if not isinstance(man, dict):
+        raise ValueError("not a manifest")
+    return man
+
+
+def _known_on_github(version, data, manifests):
+    """For a zip from Downloads: True when it's the same as that version on GitHub, False when it isn't, and None
+    when GitHub can't be reached or doesn't have that version as its newest."""
+    same = [str(m.get("sha256") or "").lower() for m in manifests if str(m.get("version")) == version and m.get("sha256")]
+    return hashlib.sha256(data).hexdigest() in same if same else None
+
+
 def _find_update(cfg):
-    """Looks online first, then in Downloads. Returns (result for Settings, manifest or None)."""
+    """Looks online first, then in Downloads. Returns (result for Settings, the manifest or the zip's own content)."""
     current = APP_VERSION
     channel = update_channel(cfg)
     custom = (cfg.get("update_url") or "").strip()
@@ -2764,7 +2865,7 @@ def _find_update(cfg):
     found, fails, missing = [], 0, 0
     for u in urls:
         try:
-            man = json.loads(http_get(u, timeout=12, fresh=True).decode("utf-8"))
+            man = _manifest(u)
             if man.get("url") and man.get("version"):
                 found.append(man)
             else:
@@ -2795,12 +2896,19 @@ def _find_update(cfg):
     for p in _download_candidates():
         try:
             with open(p, "rb") as f:
-                v = _zip_version(f.read())
+                data = f.read()
+            v = _zip_version(data)
         except Exception:
             continue
         if _version_tuple(v) > _version_tuple(current):
-            res.update(available=v, source="downloads", file=os.path.basename(p), error="")
-            return res, None
+            for u in CHANNELS.values():  # it may be from the other channel
+                if u not in urls and not fails:
+                    try:
+                        found.append(_manifest(u))
+                    except Exception:
+                        pass
+            res.update(available=v, source="downloads", file=os.path.basename(p), error="", verified=_known_on_github(v, data, found))
+            return res, data
         break  # newest zip there is no newer than this one
     return res, None
 
@@ -2944,21 +3052,31 @@ def failed_version():
 
 
 def _write_code(files):
-    """server.py goes last: until then the old version is still the one that starts."""
-    for rel in sorted(files, key=lambda r: r == "server.py"):
-        dest = os.path.join(HERE, *rel.split("/"))
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with open(dest + ".new", "wb") as out:
-            out.write(files[rel])
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(dest + ".new", dest)
+    """Everything is on the disk before any file is replaced, so a full disk changes nothing. server.py goes
+    last: until then the old version is still the one that starts."""
+    dests = {rel: os.path.join(HERE, *rel.split("/")) for rel in sorted(files, key=lambda r: r == "server.py")}
+    try:
+        for rel, dest in dests.items():
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest + ".new", "wb") as out:
+                out.write(files[rel])
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(dest + ".new", 0o644)  # the program itself isn't private (see keep_private)
+        for dest in dests.values():
+            os.replace(dest + ".new", dest)
+    except Exception:
+        for dest in dests.values():
+            try:
+                os.remove(dest + ".new")
+            except OSError:
+                pass
+        raise
 
 
 def try_out(files, version, cfg, wait=60, data=None):
     """Starts a new version in a folder of its own, with a copy of the family's data (or the data given),
     and opens its pages. Raises ValueError if anything is wrong. The version that's running isn't touched."""
-    import socket
     import subprocess
     import tempfile
     os.makedirs(CACHE_DIR, exist_ok=True)
@@ -3090,46 +3208,80 @@ def settle_update():
     return False
 
 
-def apply_update(cfg):
-    import zipfile, io, hashlib
-    info, man = _find_update(cfg)
-    data = None
-    if info.get("source") == "online" and man:
-        data = http_get(man["url"], timeout=120, fresh=True)
-        want = str(man.get("sha256") or "").lower()
-        if want and hashlib.sha256(data).hexdigest() != want:
-            raise ValueError("The download didn't match its checksum, so it wasn't installed.")
-    elif info.get("source") == "downloads":
-        cands = _download_candidates()
-        if not cands:
-            raise ValueError("No Family Dashboard zip in Downloads.")
-        with open(cands[0], "rb") as f:
-            data = f.read()
-    else:
+_install_lock = threading.Lock()
+
+
+def _safe_link(url):
+    """https, or this device itself (used for testing builds)."""
+    parts = urllib.parse.urlsplit(str(url or ""))
+    return parts.scheme.lower() == "https" or (parts.scheme == "http" and parts.hostname in ("localhost", "127.0.0.1"))
+
+
+def apply_update(cfg, overnight=False):
+    if not _install_lock.acquire(blocking=False):
+        raise ValueError("An update is already being installed.")
+    try:
+        version = _install(cfg, overnight)
+    except BaseException:
+        _install_lock.release()
+        raise
+    schedule_restart()  # the lock stays until then
+    return {"ok": True, "version": version}
+
+
+def _install(cfg, overnight):
+    import zipfile, io
+    info, found = _find_update(cfg)
+    if not info["available"] or (overnight and not _for_the_dot(info)):  # GitHub may answer differently than at the check
         raise ValueError("You're on the newest version.")
+    if info["source"] == "online":
+        man = found
+        want = str(man.get("sha256") or "").lower()
+        if not _safe_link(info["link"]) or not _safe_link(man["url"]):
+            raise ValueError("The update's link isn't secure (https), so it wasn't installed.")
+        if not want:
+            raise ValueError("The update came without a checksum, so it wasn't installed.")
+        data = http_get(man["url"], timeout=120, fresh=True)
+        if hashlib.sha256(data).hexdigest() != want:
+            raise ValueError("The download didn't match its checksum, so it wasn't installed.")
+    else:
+        if info.get("verified") is False:
+            raise ValueError("The zip in Downloads isn't the same as that version on GitHub, so it wasn't installed.")
+        data = found
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         files = build_files(z)
     for need in ("server.py", "index.html", "setup.html"):
         if need not in files:
             raise ValueError("The update is missing %s, so it wasn't installed." % need)
+    new_ver = _code_version(files["server.py"])
+    if new_ver != info["available"]:
+        raise ValueError("The update isn't the version it says it is, so it wasn't installed.")
     try:
         compile(files["server.py"].decode("utf-8"), "server.py", "exec")  # refuse code that won't start
     except SyntaxError:
         raise ValueError("The update has an error in it, so it wasn't installed. Your current version is untouched.")
-    new_ver = _zip_version(data)
     try_out(files, new_ver, cfg)
-    saved = backup_now("before-update")
-    with _maint_lock:
-        code = "code-%s-%s.zip" % (APP_VERSION, datetime.now().strftime("%Y%m%d%H%M%S"))
-        with zipfile.ZipFile(os.path.join(BACKUP_DIR, code), "w", zipfile.ZIP_DEFLATED) as zk:
-            for f in _code_paths():
-                zk.write(os.path.join(HERE, f), f)
-        if b"def settle_update" in files["server.py"]:  # Live 1.4 and older don't know about this file
-            write_json(UPDATE_PATH, {"pending": {"version": new_ver, "from": APP_VERSION, "code": code, "data": saved, "starts": 0}})
-        _write_code(files)
+    try:
+        saved = backup_now("before-update")
+        with _maint_lock:
+            code = "code-%s-%s.zip" % (APP_VERSION, datetime.now().strftime("%Y%m%d%H%M%S"))
+            with zipfile.ZipFile(os.path.join(BACKUP_DIR, code), "w", zipfile.ZIP_DEFLATED) as zk:
+                for f in _code_paths():
+                    zk.write(os.path.join(HERE, f), f)
+            if b"def settle_update" in files["server.py"]:  # Live 1.4 and older don't know about this file
+                write_json(UPDATE_PATH, {"pending": {"version": new_ver, "from": APP_VERSION, "code": code, "data": saved, "starts": 0}})
+            try:
+                _write_code(files)
+            except Exception:
+                with zipfile.ZipFile(os.path.join(BACKUP_DIR, code)) as z:
+                    _write_code({n: z.read(n) for n in z.namelist()})
+                write_json(UPDATE_PATH, {})
+                raise
+    except OSError as e:
+        _log("Version %s couldn't be copied (%s). Version %s stays." % (new_ver, e, APP_VERSION))
+        raise ValueError("The update couldn't be copied, maybe because the storage is full. Your current version stays.")
     _log("Updated to version %s" % new_ver)
-    schedule_restart()
-    return {"ok": True, "version": new_ver}
+    return new_ver
 
 
 def repair_missing_files():
@@ -3252,6 +3404,59 @@ def write_config(cfg):
         pass
 
 
+# ---------------------------------------------------------------------------
+# Other devices on the Wi-Fi: phones that follow the Family calendar, and the
+# dashboard page itself when the family turns that on
+# ---------------------------------------------------------------------------
+_turned_away = {"seen": False}  # has another device been refused since the start?
+
+
+def only_this_device(cfg):
+    """Is the server set to answer on this device alone ("host" in config.json)?"""
+    host = str(cfg.get("host", "127.0.0.1")).strip().lower()
+    return host in ("localhost", "::1") or host.startswith("127.")
+
+
+def ready_for_phones(cfg):
+    """Once: makes the key for the Family calendar's link. A family that already lets other devices in keeps what
+    works for them today; a new one never starts with that."""
+    if cfg.get("feed_key"):
+        return cfg
+    cfg["feed_key"] = secrets.token_urlsafe(16)
+    if cfg.get("setup_complete"):
+        if not only_this_device(cfg):
+            cfg["feed_old_link"] = True  # phones may be using the link from before there was a key
+        if cfg.get("allowed_hosts"):
+            cfg.setdefault("wifi_dashboard", True)  # a name of their own in config.json is only for opening it from elsewhere
+    try:
+        write_config(cfg)
+    except OSError as e:
+        _log("Couldn't save the key for the phones' link: %s" % e)
+    return cfg
+
+
+def right_feed_key(cfg, given):
+    """given: the keys in the link, or None when it has none."""
+    if not given:
+        return bool(cfg.get("feed_old_link"))
+    return bool(cfg.get("feed_key")) and hmac.compare_digest(given[0].encode("utf-8"), str(cfg["feed_key"]).encode("utf-8"))
+
+
+def phone_links(cfg):
+    """The Family calendar's link for phones, with this device's address on the home network."""
+    host = str(cfg.get("host") or "0.0.0.0").strip()
+    if host == "0.0.0.0":
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("192.168.1.1", 9))  # only picks the network connection to use; nothing is sent
+                host = s.getsockname()[0]
+        except OSError:
+            host = ""
+        if not host or host.startswith(("127.", "0.")):
+            host = "<direcci\u00f3n de esta tableta>" if cfg.get("language") == "es" else "<this tablet's address>"
+    return ["http://%s:%d/family.ics?key=%s" % (host, int(cfg.get("port", 8765)), cfg.get("feed_key", ""))]
+
+
 def setup_view(cfg):
     """The config for the wizard, with passwords and keys left out."""
     v = copy.deepcopy(cfg)
@@ -3261,6 +3466,13 @@ def setup_view(cfg):
     inbox["app_password"] = ""
     inbox["anthropic_api_key"] = ""
     v["setup_complete"] = bool(cfg.get("setup_complete"))
+    v.pop("feed_key", None)
+    if isinstance(v.get("hue"), dict):
+        v["hue"].pop("username", None)
+    closed = only_this_device(cfg)
+    # nothing about other devices unless one can get this far, or has tried through a proxy
+    if not closed or cfg.get("wifi_dashboard") or _turned_away["seen"]:
+        v["network"] = {"links": [] if closed else phone_links(cfg), "old_link": bool(cfg.get("feed_old_link")) and not closed}
     return v
 
 
@@ -3324,7 +3536,7 @@ def save_setup(new):
                     family["quiet"] = True
                 cals.append(family)
             continue
-        link = _clean_str(c.get("ics"), 2000)
+        link = clean_link(_clean_str(c.get("ics"), 2000))
         if not link:
             continue
         if not re.match(r"^(https?|webcal)://", link, re.I):
@@ -3385,13 +3597,17 @@ def save_setup(new):
     if "auto_update" in new:
         cfg["auto_update"] = bool(new.get("auto_update"))
     if "update_url" in new:
-        u = _clean_str(new.get("update_url"), 500)
+        u = clean_link(_clean_str(new.get("update_url"), 500))
         if u and not re.match(r"^https://", u, re.I):
             errors.append("The update link should start with https://")
         else:
             cfg["update_url"] = u
     if "filters" in new:
         cfg["filters"] = clean_filters(new.get("filters"))
+    if "wifi_dashboard" in new:
+        cfg["wifi_dashboard"] = bool(new["wifi_dashboard"])
+    if cfg.get("feed_old_link") and "feed_old_link" in new:  # can be turned off, never back on
+        cfg["feed_old_link"] = bool(new["feed_old_link"])
 
     nd = new.get("night_dim") or {}
     night = dict(cfg.get("night_dim", {}))
@@ -3413,7 +3629,7 @@ def save_setup(new):
 
 
 def test_calendar_link(link):
-    link = (link or "").strip()
+    link = clean_link(link)
     if not re.match(r"^(https?|webcal)://", link, re.I):
         return {"ok": False, "error": "Calendar links start with https:// or webcal://"}
     try:
@@ -3422,13 +3638,21 @@ def test_calendar_link(link):
         hint = " Copy the secret iCal address again; it may have been reset." if e.code in (401, 403, 404) else ""
         return {"ok": False, "error": f"The calendar service said no (error {e.code}).{hint}"}
     except Exception as e:
-        return {"ok": False, "error": f"Couldn't reach that link: {e}"}
+        return {"ok": False, "error": "Couldn't reach that link: " + without_secrets(e, {"calendars": [{"ics": link}]})}
     if "BEGIN:VCALENDAR" not in raw[:2000]:
         return {"ok": False, "error": "That link opens a web page, not a calendar feed. Use the iCal (.ics) address."}
     m = re.search(r"^X-WR-CALNAME:(.+)$", raw, re.M)
     today = date.today()
     count = len(events_in_range(parse_ics(raw), today, today + timedelta(days=30), "test", "#000"))
     return {"ok": True, "name": unescape(m.group(1).strip()) if m else "", "upcoming": count}
+
+
+def login_to_test(saved, asked):
+    """(server, address, password). A blank password means the saved one, but only for the server and address it was saved for."""
+    was = saved.get("imap_host") or "imap.gmail.com"
+    host, user = _clean_str(asked.get("imap_host")) or was, _clean_str(asked.get("username"))
+    same = (host.lower(), user.lower()) == (was.lower(), str(saved.get("username") or "").strip().lower())
+    return host, user, str(asked.get("app_password") or (saved.get("app_password") if same else "") or "")
 
 
 def test_email_login(host, username, password):
@@ -3475,41 +3699,97 @@ def search_places(q):
 # plain IP addresses and the endings home routers and Tailscale use
 HOME_NAME_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$|\.(local|localhost|lan|home|internal|home\.arpa|fritz\.box|ts\.net)$")
 STATIC_RE = re.compile(r"/(css|js)/[a-z0-9\-]+\.(css|js)")
+PAGES = {"/": "/index.html", "/index.html": "/index.html", "/setup": "/setup.html", "/setup.html": "/setup.html"}
 
 
 LOOPBACK = ("127.0.0.1", "::1", "::ffff:127.0.0.1")  # this device itself
+PROXY_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP")  # something on this device passing on a request from another one
+
+# What the pages may load: their own scripts, the forecast, map tiles and photos of planes
+PAGE_RULES = ("default-src 'self'; script-src 'self'%s; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; "
+              "connect-src 'self' https://api.open-meteo.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+
+
+def page_rules(page):
+    """The Content-Security-Policy for a page. A script written inside the page itself (setup.html has one) is
+    allowed by its checksum, so nothing that gets into the page later can run."""
+    import base64
+    marks = ""
+    if page in PAGES.values():
+        with open(os.path.join(HERE, page[1:]), encoding="utf-8") as f:  # reads line ends the way a browser does
+            for script in re.findall(r"<script>(.*?)</script>", f.read(), re.S):
+                marks += " 'sha256-%s'" % base64.b64encode(hashlib.sha256(script.encode("utf-8")).digest()).decode()
+    return PAGE_RULES % marks
+
+
+# What another device sees instead of the dashboard. js/i18n.js doesn't load there, so both languages are here.
+ONLY_HERE = {
+    "en": ("Family Dashboard", "This dashboard only opens on its own device",
+           'To open it on other devices on your Wi-Fi, go to Settings, Calendars on the dashboard itself and turn on '
+           '"Other devices on your Wi-Fi can open the dashboard".'),
+    "es": ("Family Dashboard", "Este panel solo se abre en su propio dispositivo",
+           'Para abrirlo en otros dispositivos de tu Wi-Fi, ve a Ajustes, Calendarios en el propio panel y activa '
+           '"Otros dispositivos de tu Wi-Fi pueden abrir el panel".'),
+}
+ONLY_HERE_PAGE = """<!DOCTYPE html>
+<html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>%s</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f0ea;color:#1d2127;font:18px/1.5 system-ui,sans-serif}
+main{max-width:480px;padding:32px}h1{font-weight:500;font-size:28px;line-height:1.2;margin:0 0 12px}p{margin:0;color:#5b626c}</style></head>
+<body><main><h1>%s</h1><p>%s</p></main></body></html>
+"""
 
 
 class Handler(SimpleHTTPRequestHandler):
+    timeout = 30  # seconds without a byte; a connection that stops halfway is dropped
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)
 
+    def parse_request(self):
+        """Every request comes through here, whatever its method, so none can go around the checks."""
+        return super().parse_request() and not self.refused() and not self.kept_out()
+
     def end_headers(self):
+        path = getattr(self, "path", None) or ""
         # pages and scripts are checked for changes each time, so an update never mixes old and new files
-        if self.command == "GET" and not self.path.startswith("/api/"):
+        if self.command in ("GET", "HEAD") and not path.startswith("/api/"):
             self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")  # map tiles ask for more themselves (js/details.js)
+        try:
+            self.send_header("Content-Security-Policy", page_rules(path))
+        except (OSError, ValueError):
+            self.send_header("Content-Security-Policy", PAGE_RULES % "")
         super().end_headers()
 
     def log_message(self, fmt, *args):
         pass  # keep the console quiet
 
-    def send_json(self, obj, status=200):
-        body = json.dumps(obj).encode("utf-8")
+    def send_body(self, body, kind, status=200, headers=()):
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        for name, value in headers:
+            self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def send_json(self, obj, status=200):
+        self.send_body(json.dumps(obj).encode("utf-8"), "application/json", status, [("Cache-Control", "no-store")])
 
     def read_json_body(self, limit=2_000_000):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > limit:
+        if not 0 <= n <= limit:
             raise ValueError("too large")
-        return json.loads(self.rfile.read(n) or b"{}")
+        body = json.loads(self.rfile.read(n) or b"{}")
+        if not isinstance(body, dict):
+            raise ValueError("not what the dashboard sends")
+        return body
 
     # private links, passwords, lights and maintenance: only on the dashboard device
-    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/email", "/api/bugreport", "/api/health", "/api/log")
+    LOCAL_ONLY = ("/api/setup", "/api/people", "/api/update", "/api/backups", "/api/restart", "/api/hue", "/api/bugreport", "/api/health", "/api/log")
 
     def blocked(self, path, cfg):
         if path.startswith(self.LOCAL_ONLY) and not self.is_local(cfg):
@@ -3517,35 +3797,88 @@ class Handler(SimpleHTTPRequestHandler):
             return True
         return False
 
+    def host_name(self):
+        """The name or address the dashboard was opened by."""
+        try:
+            return (urllib.parse.urlsplit("//" + (self.headers.get("Host") or "").strip()).hostname or "").lower()
+        except ValueError:
+            return "?."
+
+    def is_here(self):
+        """Does the request come from the dashboard's own device? One that a program on it passes on for
+        another device (a proxy, like tailscale serve) doesn't count."""
+        return (self.client_address[0] in LOOPBACK and self.host_name() in ("localhost", "127.0.0.1", "::1")
+                and not any(self.headers.get(h) for h in PROXY_HEADERS))
+
     def is_local(self, cfg):
         """Setup pages show private links and passwords, so only this device may open them."""
-        return self.client_address[0] in LOOPBACK or bool(cfg.get("allow_remote_setup"))
+        return self.is_here() or bool(cfg.get("allow_remote_setup"))
 
     def refused(self):
         """Pages from other websites open in the same browser can't read or change the dashboard. Its own
         pages always come from an address in this home, never from a website's name."""
-        host = (self.headers.get("Host") or "").strip().lower()
-        origin = (self.headers.get("Origin") or "").strip().lower()
-        try:
-            name = urllib.parse.urlsplit("//" + host).hostname or ""
-        except ValueError:
-            name = "?."
+        name = self.host_name()
         ok = "." not in name or ":" in name or HOME_NAME_RE.search(name)
         if not ok:
             try:
                 ok = name in [str(h).lower() for h in load_config().get("allowed_hosts") or []]
             except Exception:
                 pass
-        if ok and self.command != "GET":
-            ok = (not origin or origin.split("://", 1)[-1] == host) and self.headers.get("Sec-Fetch-Site") != "cross-site"
+        # another website may link to the page itself, but not load it, or anything else, behind the scenes
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        if ok and (self.command not in ("GET", "HEAD") or self.path.split("?")[0] not in PAGES):
+            ok = (not origin or origin.split("://", 1)[-1] == (self.headers.get("Host") or "").strip().lower())
+            ok = ok and self.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none")
         if not ok:
             self.close_connection = True
             self.send_json({"error": "This address isn't allowed."}, 403)
         return not ok
 
+    def kept_out(self):
+        """Other devices only get the Family calendar, with the key from its link, unless Settings lets them in."""
+        if self.is_here():
+            return False
+        try:
+            cfg = load_config()
+        except Exception:
+            cfg = {}
+        me = self.client_address[0]
+        # opened on this device by its own Wi-Fi address; Settings still wants localhost
+        own = me == self.host_name() == self.connection.getsockname()[0] and not any(self.headers.get(h) for h in PROXY_HEADERS)
+        if cfg.get("wifi_dashboard") or cfg.get("allow_remote_setup") or own:
+            return False
+        path, _, query = self.path.partition("?")
+        if self.command in ("GET", "HEAD") and path == "/family.ics" and right_feed_key(cfg, urllib.parse.parse_qs(query).get("key")):
+            return False
+        self.close_connection = True
+        _turned_away["seen"] = True
+        if self.command in ("GET", "HEAD") and path in PAGES:
+            lang = "es" if cfg.get("language") == "es" else "en"
+            self.send_body((ONLY_HERE_PAGE % ((lang,) + ONLY_HERE[lang])).encode("utf-8"), "text/html; charset=utf-8", 403)
+        else:
+            self.send_json({"error": "This only works on the dashboard device itself."}, 403)
+        return True
+
+    def do_HEAD(self):
+        self.do_GET()  # the same checks and answers; send_body leaves out the content
+
     def do_POST(self):
-        if self.refused():
-            return
+        self.answered = False
+        try:
+            self.answer_post()
+        except (ConnectionError, TimeoutError):
+            raise  # nobody is listening any more
+        except Exception as e:
+            _log("Couldn't use a request for %s: %r" % (self.path.split("?")[0][:60], e))
+            if not self.answered:
+                bad = isinstance(e, (ArithmeticError, AttributeError, LookupError, TypeError, ValueError))
+                self.send_json({"error": "Bad request." if bad else "The dashboard couldn't save that. Try again."}, 400 if bad else 500)
+
+    def send_response(self, *args, **kwargs):
+        self.answered = True
+        super().send_response(*args, **kwargs)
+
+    def answer_post(self):
         path = urllib.parse.urlparse(self.path).path
         try:
             cfg = load_config()
@@ -3562,10 +3895,7 @@ class Handler(SimpleHTTPRequestHandler):
             if path == "/api/setup/test-calendar":
                 return self.send_json(test_calendar_link(body.get("ics")))
             if path == "/api/setup/test-email":
-                old = cfg.get("email_inbox", {})
-                return self.send_json(test_email_login(body.get("imap_host") or old.get("imap_host"),
-                                                       (body.get("username") or "").strip(),
-                                                       body.get("app_password") or old.get("app_password", "")))
+                return self.send_json(test_email_login(*login_to_test(cfg.get("email_inbox") or {}, body)))
             return self.send_json({"error": "not found"}, 404)
         if path == "/api/family":
             try:
@@ -3601,8 +3931,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(restore_backup(body.get("name")))
                 if path == "/api/backups/export":
                     # someone using Settings from another computer gets the file there instead
-                    here = self.client_address[0] in LOOPBACK
-                    return self.send_json({"ok": True, "saved": export_to_downloads() if here else None})
+                    return self.send_json({"ok": True, "saved": export_to_downloads() if self.is_here() else None})
                 if path == "/api/backups/import":
                     data = body.get("data")
                     if body.get("name"):
@@ -3659,25 +3988,9 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({"error": "unknown person"}, 400)
             ev = update_family_event(m.group(1), person=body["person"])
             return self.send_json({"event": ev} if ev else {"error": "not found"}, 200 if ev else 404)
-        if path == "/api/email":
-            # For testing on this computer: {"from": "...", "subject": "...", "body": "..."} or {"raw": "<full email>"}
-            if body.get("raw"):
-                msg = email.message_from_string(body["raw"], policy=email.policy.default)
-            else:
-                msg = email.message.EmailMessage()
-                msg["From"] = body.get("from") or "test@local"
-                msg["Subject"] = body.get("subject") or ""
-                msg.set_content(body.get("body") or "")
-            result = process_email_message(msg, cfg, check_sender=bool(body.get("check_sender")),
-                                           notify=bool(body.get("notify")))
-            with _family_lock:
-                last = _load_family()["inbox_log"][0]
-            return self.send_json({"result": result, "log": last})
         return self.send_json({"error": "not found"}, 404)
 
     def do_DELETE(self):
-        if self.refused():
-            return
         path = urllib.parse.urlparse(self.path).path
         m = re.fullmatch(r"/api/family/([0-9a-f]{6,32})", path)
         if not m:
@@ -3685,8 +3998,6 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_json({"deleted": delete_family_event(m.group(1))})
 
     def do_GET(self):
-        if self.refused():
-            return
         parsed = urllib.parse.urlparse(self.path)
         qs = urllib.parse.parse_qs(parsed.query)
         try:
@@ -3736,10 +4047,13 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 start = date.fromisoformat(qs["start"][0])
                 end = date.fromisoformat(qs["end"][0])
+                # the longest the page asks for is the search: two months back and a year ahead
+                if not (0 <= (end - start).days <= 450 and 1900 <= start.year and end.year <= 2200):
+                    raise ValueError
             except Exception:
-                return self.send_json({"error": "start and end (YYYY-MM-DD) are required"}, 400)
+                return self.send_json({"error": "start and end (YYYY-MM-DD) are required, at most 450 days apart"}, 400)
             events, errors, stale = get_calendar_events(cfg, start, end, force=(qs.get("refresh") or ["0"])[0] == "1")
-            return self.send_json({"events": events, "errors": errors, "stale": stale})
+            return self.send_json({"events": events, "errors": [without_secrets(e, cfg) for e in errors], "stale": stale})
         if parsed.path == "/api/inbox":
             with _family_lock:
                 log = _load_family()["inbox_log"]
@@ -3751,13 +4065,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"people": get_people(cfg),
                                    "allowed_senders": cfg.get("email_inbox", {}).get("allowed_senders", [])})
         if parsed.path == "/family.ics":
-            body = family_ics().encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/calendar; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_body(family_ics().encode("utf-8"), "text/calendar; charset=utf-8")
         if parsed.path == "/api/overrides":
             return self.send_json({"overrides": load_overrides()})
         if parsed.path == "/api/board":
@@ -3767,24 +4075,17 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path in ("/api/update", "/api/backups"):
             if parsed.path == "/api/update":
                 info = check_update(cfg)
-                _update_state.update(checked=time.time(), available=None if info.get("downgrade") else info.get("available"))
+                _update_state.update(checked=time.time(), available=_for_the_dot(info))
                 return self.send_json(info)
             return self.send_json({"backups": list_backups(), "version": APP_VERSION,
                                    "exports": [{"name": x["name"], "time": x["time"]} for x in list_exports()]})
         if parsed.path == "/api/log":
             return self.send_json({"lines": [without_secrets(line, cfg) for line in list(LOG_LINES)]})
         if parsed.path == "/api/backups/export":
-            body = json.dumps(export_settings(), indent=1).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Disposition", 'attachment; filename="%s"' % export_name())
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+            return self.send_body(json.dumps(export_settings(), indent=1).encode("utf-8"), "application/json", headers=[
+                ("Content-Disposition", 'attachment; filename="%s"' % export_name()), ("Cache-Control", "no-store")])
         if parsed.path == "/api/health":
-            return self.send_json({"problems": health_list()})
+            return self.send_json({"problems": [dict(p, title=without_secrets(p["title"], cfg), detail=without_secrets(p["detail"], cfg)) for p in health_list()]})
         if parsed.path == "/api/hue":
             try:
                 return self.send_json(hue_status())
@@ -3799,26 +4100,40 @@ class Handler(SimpleHTTPRequestHandler):
                 health_set("flights")
                 return self.send_json(d)
             except Exception as e:
-                health_set("flights", "Flight data unavailable", e)
-                return self.send_json({"error": f"Flight data unavailable: {e}"}, 502)
-        if parsed.path in ("/", "/index.html"):
-            self.path = "/index.html"
-        elif parsed.path in ("/setup", "/setup.html"):
-            self.path = "/setup.html"
+                health_set("flights", "Flight data unavailable", without_secrets(e, cfg))
+                return self.send_json({"error": "Flight data unavailable: " + without_secrets(e, cfg)}, 502)
+        if parsed.path in PAGES:
+            self.path = PAGES[parsed.path]
         elif STATIC_RE.fullmatch(parsed.path):
             self.path = parsed.path
         elif parsed.path not in ("/favicon.ico",):
             return self.send_json({"error": "not found"}, 404)
-        return super().do_GET()
+        return super().do_HEAD() if self.command == "HEAD" else super().do_GET()
+
+
+def keep_private():
+    """Passwords, private links and events are only for the user that runs the dashboard, not for others on a Raspberry Pi."""
+    if hasattr(os, "geteuid") and os.geteuid() == 0 and os.stat(HERE).st_uid:
+        return  # started once with sudo: files made now have to stay readable for the usual user
+    os.umask(0o077)
+    for name in os.listdir(HERE):  # made by older versions
+        path = os.path.join(HERE, name)
+        try:
+            if _is_kept(name) and name != "inbox_drop":  # another user may be the one dropping emails there
+                os.chmod(path, 0o700 if os.path.isdir(path) else 0o600)
+        except OSError:
+            pass
 
 
 def main():
+    keep_private()
     if settle_update():
         time.sleep(30)  # the restart is on its way
         return
     cfg = check_settings_file()
     if not cfg.get("setup_complete"):
         whats_new_seen()  # nothing is new on a new tablet
+    cfg = ready_for_phones(cfg)
     apply_timezone(cfg)
     installed_at()
     port = int(cfg.get("port", 8765))

@@ -4,8 +4,6 @@
 /* ---------- state ---------- */
 var params = new URLSearchParams(location.search);
 var DEMO = params.has("demo") || location.protocol === "file:";
-var TESTBED = params.has("testbed");
-var forceNight = false;
 // Filled in from the server (or js/demo.js) before anything is drawn
 var cfg = {location:{},people:[],calendars:[],filters:[],flights:{radius_miles:10,refresh_seconds:15},night_dim:{enabled:true,start:"22:30",end:"06:30"}};
 var view = "month";
@@ -14,7 +12,7 @@ var events = [];
 var hidden = loadHidden();
 var activeFilters = (function(){try{return JSON.parse(localStorage.getItem("fd_filters")||"[]")}catch(e){return []}})();
 try{localStorage.removeItem("fd_hidden_people")}catch(e){}
-var themeMode = "auto"; // follows the tablet's light or dark setting; the test bed can override it
+var themeMode = "auto"; // follows the tablet's light or dark setting; the tests can override it
 try{localStorage.removeItem("fd_theme")}catch(e){}
 var sysDark = window.matchMedia?window.matchMedia("(prefers-color-scheme: dark)"):null;
 if(sysDark){try{sysDark.addEventListener("change",function(){applyTheme()})}catch(e){try{sysDark.addListener(function(){applyTheme()})}catch(_){}}}
@@ -76,7 +74,7 @@ function isNight(now){
 }
 var wokeAt=0,savedBright=null;
 function applyTheme(){
-  var now=new Date(),night=forceNight||isNight(now),idle=Date.now()-lastTouch>60000;
+  var now=new Date(),night=isNight(now),idle=Date.now()-lastTouch>60000;
   var dark=themeMode==="dark"||(themeMode==="auto"&&(night||!!(sysDark&&sysDark.matches)));
   document.body.classList.toggle("night",dark);
   document.body.classList.toggle("dim",themeMode==="auto"&&night&&idle);

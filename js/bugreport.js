@@ -9,7 +9,7 @@ function initBugReport(){
 function showBugReport(){
   openSheet('<h2>Report a problem</h2>'+
     '<p class="bug-sub">This is Dev build '+esc(cfg.version||"")+'. Say what happened and what you expected instead.</p>'+
-    '<form class="form" id="bugForm" autocomplete="off" onsubmit="return false">'+
+    '<form class="form" id="bugForm" autocomplete="off">'+
     '<label>What went wrong<textarea id="bugText" rows="4" maxlength="1500" placeholder="The weather card stayed blank after the tablet woke up."></textarea></label>'+
     '<label class="check"><input type="checkbox" id="bugDetails" checked> Include technical details</label>'+
     '<div class="bug-sub">Names, links and email addresses are taken out first.</div>'+
