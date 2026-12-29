@@ -6,15 +6,15 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
 | 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | On dev Dec 27, 2026 |
-| 1.4.3 | Sun Jan 3 | Text size, evening dimming, morning briefing (optional) + birthdays and anniversaries + the rest of the tests in the repo | Planned |
+| 1.4.3 | Sun Jan 3 | Safety and fixes: privacy and security, calendar and email reliability, fuller month view, one command for all tests | Ready on next |
 | 2.0 | Sun Jan 10 | v2.0: Widget modules + resize by dragging sides and corners (resizing steps 1 and 2) | Planned |
-| 2.0.1 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) | Planned |
+| 2.0.1 | Sun Jan 17 | Add and remove widgets, compact views, Reset layout (resizing step 3) + text size and evening dimming (moved from 1.4.3) | Planned |
 | 2.0.2 | Sun Jan 24 | Lights groundwork: one light system layer, "Which lights do you have?" in Settings, LIFX + lights follow night mode | Planned |
 | 2.0.3 | Sun Jan 31 | Build your own widgets + photo frame when idle | Planned |
 | 3.0 | Sun Feb 7 | v3.0: one Lights widget for every light system (Hue, LIFX, TP-Link Kasa/Tapo, Home Assistant), build your own widgets finished, polish | Planned |
 | 3.1 | Sun Feb 14 | Phone page | Planned |
 | 3.2 | Sun Feb 21 | Email confirmations + reply to correct an event | Planned |
-| 3.3 | Sun Feb 28 | Chore chart widget | Planned |
+| 3.3 | Sun Feb 28 | Chore chart widget + birthdays and anniversaries, morning briefing (moved from 1.4.3) | Planned |
 | 3.4 | Sun Mar 7 | Second screen with its own layout | Planned |
 | 3.5 | Sun Mar 14 | Two-way editing of Google and iCloud events | Planned |
 | 3.5.1 | Sun Mar 21 | Fixes only (no new features) | Planned |
@@ -25,7 +25,9 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | 3.9 | Sun Apr 25 | Light scenes tied to events (opt-in) + accessibility | Planned |
 | 4.0 | Sun May 2 | v4.0: Say it or type it, plus polish | Planned |
 
-**Live milestones** (approved by JC on Dec 20, 2026): the Sunday run promotes one build to Live on these dates, only if no open GitHub issue is about that build or the Live build:
+**Live now: 1.4.2**, published Dec 28, 2026 with JC's go-ahead in chat, because Live 1.4 had security holes and dropped Settings changes.
+
+**Live milestones** (approved by JC on Dec 20, 2026): the Sunday run promotes one build to Live on these dates, only if no open GitHub issue from JC is about that build or the Live build:
 
 | Sunday | Promote to Live |
 |---|---|
@@ -34,7 +36,7 @@ Approved by JC on Dec 19, 2026. One Dev build every Sunday, one item each.
 | Mar 28, 2027 | 3.5.1 (the latest fix build after the fix week) |
 | May 9, 2027 | 4.0 |
 
-Condensed by JC on Dec 20, 2026 from six weekly builds to four; nothing was dropped. The features that had no date were spread across the builds the same day (approved by JC). Version 2.0 starts with the first big feature, widget modules (Jan 10); Dev builds after it are 2.0.x until v3.0 on Feb 7. Each row's version is the one to use. Each Planned row is one Sunday build and includes everything listed in its section below.
+Condensed by JC on Dec 20, 2026 from six weekly builds to four; nothing was dropped. The features that had no date were spread across the builds the same day (approved by JC). On Dec 28, 2026 JC made 1.4.3 a safety and fixes build; its features moved to 2.0.1 and 3.3. Version 2.0 starts with the first big feature, widget modules (Jan 10); Dev builds after it are 2.0.x until v3.0 on Feb 7. Each row's version is the one to use. Each Planned row is one Sunday build and includes everything listed in its section below.
 
 ## The items
 
@@ -55,7 +57,7 @@ The Dev build first published as "1.5" is retired: its changes (What's new popup
 - Done when: two overlapping events for the same person show the mark, and the same times for two different people don't.
 
 - **Bug fixes from the Dec 21 review (done):** repeating events and time zones, damaged or replaced data files, backups, email checks, a test run before each install with a way back, startup without the sample family, other websites kept out, the build's channel stamped by make_release.py. Tests for all of it are in `tests/` (`python3 -m unittest discover tests` and `node tests/test_browser.js`); run them before every release.
-- **Settings saving fix (done, found Dec 22):** since 1.4, Save changes on the Home, People, Calendars, Filters, Email and Screen pages said Saved but dropped what was typed. The Live 1.4 build still has this until 1.4.2 or newer goes to Live.
+- **Settings saving fix (done, found Dec 22):** since 1.4, Save changes on the Home, People, Calendars, Filters, Email and Screen pages said Saved but dropped what was typed. Live got the fix with 1.4.2 on Dec 28.
 - **New font (done, chosen by JC on Dec 25):** Figtree everywhere, instead of Space Grotesk and Inter from Google. It is written into css/fonts.css, with its license, because the updaters in 1.4 and 1.4.1 only copy .js and .css files; Live tablets go from 1.4 straight to a later build.
 - **What's new popup fix (done):** each build carries its patch notes in js/notes.js, so the popup shows once after any install.
 - **Simplifications from the Dec 21 review (done):** one What's new system instead of two; the sample data moved from js/data.js to js/demo.js, which loads only on the sample page (a new call in js/data.js needs a sample answer there); the QR code library loads with the first problem report; unused code removed; make_release.py puts only the files in its FILES list in the zip, so a new kind of file or a new folder has to be added there.
@@ -76,31 +78,20 @@ Small updates approved by JC on Dec 20, 2026 (all done):
 - **Log viewer:** Settings, System shows the dashboard's recent log (the last 200 lines, newest last) with a Refresh button. Tablet only. Passwords never appear in it.
   - Done when: the lines show and Refresh brings in new ones.
 
-### 1.4.3: Text size, evening dimming + morning briefing (optional)
-- **Text size:** a slider in Settings, Screen (smaller to larger) that scales the whole dashboard; layout stays tidy at every step.
-- **Evening dimming:** instead of switching straight to night mode, the screen eases down over the hour before night mode starts. Settings, Screen has an on/off switch.
-- Done when: the slider changes text size live on the tablet, and the screen dims smoothly from 9:30 PM to 10:30 PM with the default night hours.
-
-**Tests in the repo, part of 1.4.3** (moved up from 3.6 so they're in place before the 2.0 widget work):
-- The server and browser tests are already in `tests/` (since 1.4.2). Still to do: any other check run before each build (Spanish, update path, settings carried over) moves there too, one command runs them all, and every Sunday build runs it. Old tests that used real names or out-of-date sample data are fixed.
-- Done when: one command runs every check, and it passes on the 1.4.3 build.
-
-**Birthdays and anniversaries, part of 1.4.3:**
-- A list in Settings (name, date, birthday or anniversary, year optional). Each shows on its day in the calendar with a cake or ring emoji, and the countdown widget can count down to the next one. Ages and years together show when a year was given ("Sam turns 30", "5 years").
-- The morning briefing mentions today's birthdays and anniversaries.
-- Saved with the other settings, so backups, export and updates keep it.
-- Done when: an added birthday shows on its date every year, the countdown can target the next one, and the briefing names it that morning.
-
-**Morning briefing (optional), part of 1.4.3:**
-- Off by default; a switch in Settings, Screen.
-- When on: the first wake after night mode ends shows a full-screen card with a greeting, today's weather (high, low, rain chance), today's events, tonight's dinner and any weather alert. Tap Got it! or wait 2 minutes to close it. Shows once a day.
-- Done when: with the switch on, the first tap after 6:30 AM shows the briefing once, and with it off nothing changes.
+### 1.4.3: Safety and fixes
+Approved by JC on Dec 28, 2026, from the Dec 28 review. No new features. @@LIST@@
 
 ## v3.0 (Sun Feb 7, 2027), built up over three Sundays
 
 Decided and approved by JC on Dec 20, 2026. The light systems picked: Philips Hue (already in), LIFX, TP-Link Kasa / Tapo, Home Assistant. Details of build your own widgets get JC's approval before 2.0.3 is built.
 
 **Nothing a family has set up is ever lost.** Every one of these builds keeps the Hue Bridge connection, the chosen rooms, the widget layout and sizes, card colors and every other setting exactly as they are. Old settings are carried forward into any new format (the Hue widget becomes the Lights widget with Hue already connected and the same rooms showing), and a backup is made before anything changes.
+
+### 2.0.1: Text size and evening dimming (moved from 1.4.3)
+Built together with adding and removing widgets, because compact views and text size need the same work.
+- **Text size:** a slider in Settings, Screen (smaller to larger) that scales the whole dashboard; layout stays tidy at every step.
+- **Evening dimming:** instead of switching straight to night mode, the screen eases down over the hour before night mode starts. Settings, Screen has an on/off switch.
+- Done when: the slider changes text size live on the tablet, and the screen dims smoothly from 9:30 PM to 10:30 PM with the default night hours.
 
 ### 2.0.2: Lights groundwork
 - One light system layer on the server: any system answers the same questions (rooms, lights, sensors) and takes the same commands (on/off, brightness, white, color, scenes). Hue moves onto it with no change anyone can see.
@@ -142,6 +133,17 @@ Spread by JC on Dec 20, 2026. Each keeps every existing setting, like every othe
 - People's weekly chores in a widget; tap to tick one off; it resets each week (or each day for daily chores). Set up chores and who does them on the tablet. Optional: a weekly tally.
 - Done when: chores can be added and assigned, ticked off on the tablet, and reset on schedule.
 
+**Birthdays and anniversaries, part of 3.3 (moved from 1.4.3):**
+- A list in Settings (name, date, birthday or anniversary, year optional). Each shows on its day in the calendar with a cake or ring emoji, and the countdown widget can count down to the next one. Ages and years together show when a year was given ("Sam turns 30", "5 years").
+- The morning briefing mentions today's birthdays and anniversaries.
+- Saved with the other settings, so backups, export and updates keep it.
+- Done when: an added birthday shows on its date every year, the countdown can target the next one, and the briefing names it that morning.
+
+**Morning briefing (optional), part of 3.3 (moved from 1.4.3):**
+- Off by default; a switch in Settings, Screen.
+- When on: the first wake after night mode ends shows a full-screen card with a greeting, today's weather (high, low, rain chance), today's events, tonight's dinner and any weather alert. Tap Got it! or wait 2 minutes to close it. Shows once a day.
+- Done when: with the switch on, the first tap after 6:30 AM shows the briefing once, and with it off nothing changes.
+
 ### 3.4: Second screen with its own layout
 - A second display (another tablet, or the Pi) can show a different layout: its own widgets, sizes and colors, picked from the first screen's Settings or on the screen itself. Calendars, settings and data stay shared.
 - Done when: two screens show different layouts from one dashboard, and changing one doesn't move the other.
@@ -155,8 +157,8 @@ Spread by JC on Dec 20, 2026. Each keeps every existing setting, like every othe
 Decided by JC on Dec 20, 2026. Only these features: leave-by times, light scenes tied to events, say it or type it, person view, set up from your phone, a Settings PIN, accessibility, the server split into modules, and the tests in the repo. Every build keeps every existing setting.
 
 ### 3.5.1 and 3.5.2: Fixes only
-- No new features. Fix every open GitHub issue and anything found while testing the 3.x builds at home.
-- Done when: no open issue about a 3.x build is left, or each remaining one has a note on why it waits.
+- No new features. Fix every open GitHub issue from JC and anything found while testing the 3.x builds at home.
+- Done when: no open issue from JC about a 3.x build is left, or each remaining one has a note on why it waits.
 
 ### 3.6: Split the server into modules
 - **Server split into modules:** server.py becomes one small starting file plus one file per area (calendars, email, weather and flights, lights with one file per light system, updates and backups, the web handler). Nothing changes on screen. The updater file list (from 1.4.2) installs the new files.
@@ -181,7 +183,7 @@ Decided by JC on Dec 20, 2026. Only these features: leave-by times, light scenes
 
 ### 4.0: Say it or type it, plus polish
 - **Say it or type it:** a microphone and text box on the Add sheet: "Soccer every Tuesday at 6 for Sam" becomes a repeating event for Sam. Uses the tablet's speech-to-text where available, and the optional Claude setting (already used for messy emails) for the hard ones; simple ones work without it. Always shows the event for a tap to confirm before adding.
-- Polish across 3.6 to 3.9, and fixes for open issues.
+- Polish across 3.6 to 3.9, and fixes for JC's open issues.
 - Done when: typed and spoken phrases for one-off and repeating events, with a person and a time, turn into the right events after confirmation.
 
 ## How builds move
@@ -195,9 +197,10 @@ Three branches: `next` (private staging repo, work in progress), `dev` (public, 
    - `next` is ahead but In progress: finish that row's item, test, and publish to `dev` and `next`.
    - Same version on both: build the next Planned item as the next 1.4.x, test, and publish to `dev` and `next`.
    The "1.5" on `dev` is a retired label and counts as older than 1.4.1.
-3. **Live moves only with JC's approval.** JC approved the Live milestones listed under the table above; the Sunday run promotes those on their dates if no open issue is about the build. Any other promotion needs JC's green light in a conversation.
-4. **To report a problem:** open an issue on the public repo with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes open issues first.
-5. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
+3. **Live moves only with JC's approval.** JC approved the Live milestones listed under the table above; the Sunday run promotes those on their dates if no open issue from JC is about the build. Any other promotion needs JC's green light in a conversation.
+4. **To report a problem:** JC opens an issue on the public repo with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes those first. Anyone can post on a public repo, so the Sunday run reads only issues opened by JC's account; a report from someone else counts once JC opens his own issue about it.
+5. **Tests:** every build runs `python3 tests/run_all.py` before it is published, and publishes nothing unless all of it passes.
+6. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
 
 ## Next roadmap: resizable widgets (the defining 2.0 feature)
 
