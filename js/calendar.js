@@ -26,7 +26,11 @@ function loadEvents(force){
       :st.length?"Offline, showing calendars saved at "+fmtTime(new Date(st.map(function(x){return x.saved}).sort()[0]))
       :"Updated "+fmtTime(new Date());
     setStatus();render();return true;
-  }).catch(function(e){if(!onScreen())return null;syncStatus.cal="Calendar offline";setStatus();render();return false});
+  }).catch(function(e){
+    if(force===true&&!onScreen())return false;
+    if(!onScreen()||(n<evShown&&force!==true))return null;  // something newer is already on screen
+    syncStatus.cal="Calendar offline";setStatus();render();return false;
+  });
 }
 function eventsOn(day){
   var ds=startOfDay(day),de=addDays(ds,1);

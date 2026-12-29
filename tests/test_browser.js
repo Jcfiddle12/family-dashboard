@@ -395,6 +395,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.evaluate(() => held[0].ok('old')); assert.strictEqual(await titles(), 'new');
       // a failed old question doesn't call this month offline, and a slow Refresh still brings its fresh events
       await p.evaluate(() => { held.length = 0; loadEvents(); go(1); held[0].no(); held[1].ok('May'); }); assert.strictEqual(await titles(), 'May');
+      await p.evaluate(() => { held.length = 0; loadEvents(); loadEvents(); held[1].ok('May'); }); await titles(); await p.evaluate(() => held[0].no()); assert.strictEqual(await titles(), 'May');
       assert.doesNotMatch(await p.innerText('#status'), /offline/);
       await p.evaluate(() => { held.length = 0; loadEvents(true); loadEvents(); held[1].ok('cached'); }); assert.strictEqual(await titles(), 'cached');
       await p.evaluate(() => held[0].ok('fresh')); assert.strictEqual(await titles(), 'fresh');
