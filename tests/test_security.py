@@ -302,6 +302,14 @@ class Limits(Web):
         self.assertEqual(get(self.dir, "config.json"), OPEN)
         self.assertEqual({n: get(self.dir, n) for n in DATA}, DATA)
 
+    def test_requests_that_are_not_even_http(self):
+        with mock.patch("sys.stderr", io.StringIO()) as said:
+            for request in (b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\r\n", b"GET\r\n\r\n", b"GET / HTTP/9.9\r\n\r\n", b"\r\n", b"GET //[ HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                            b"GET / HTTP/1.1\r\nHost: [\r\n\r\n", b"GET http://localhost/api/setup HTTP/1.1\r\nHost: example.com\r\n\r\n", b"GET /family.ics?key=%zz HTTP/1.1\r\nHost: kitchen-pi\r\n\r\n"):
+                self.assertNotIn(b" 200 ", raw(self.port, request)[:20], request)
+            self.assertEqual(self.here("GET", "/api/config")[0], 200)
+        self.assertNotIn("Traceback", said.getvalue())
+
     def test_content_length(self):
         for length in (b"-1", b"-99999999", b"99999999999", b"x", b"2000001"):
             request = b"POST /api/board HTTP/1.1\r\nHost: localhost\r\nContent-Length: %s\r\n\r\n{}" % length
@@ -432,6 +440,9 @@ class SafeUpdates(base.Case):
         self.assertEqual(self.page(), "old page")
         # nor when GitHub stops answering between the check and the install
         self.refused("newest version", overnight=True)
+        self.release("1.0")  # nor going back to Live
+        self.refused("newest version", overnight=True)
+        self.online.clear()
         # but someone can install it
         self.assertEqual(s.apply_update(cfg), {"ok": True, "version": "99.0"})
         self.assertEqual(self.page(), "new page")
@@ -716,13 +727,14 @@ class RealStart(unittest.TestCase):
         self.install(REPO, "")
         for f in ("config.json", "family_calendar.json"):
             os.chmod(os.path.join(self.app, f), 0o644)  # as older versions left them
+        put(self.app, "config.damaged-20260101-000000.json", SETUP)
         self.run_app()
         self.call("POST", "/api/backups", {})
         self.call("POST", "/api/board", {"note": {"text": "x"}})
 
         def mode(*path):
             return stat.S_IMODE(os.stat(os.path.join(self.app, *path)).st_mode)
-        for f in ("config.json", "config.backup.json", "family_calendar.json", "board.json", "whatsnew.json"):
+        for f in ("config.json", "config.backup.json", "family_calendar.json", "board.json", "whatsnew.json", "config.damaged-20260101-000000.json"):
             self.assertEqual(oct(mode(f)), "0o600", f)
         self.assertEqual(oct(mode("backups")), "0o700")
         for f in os.listdir(os.path.join(self.app, "backups")):
@@ -735,6 +747,24 @@ class RealStart(unittest.TestCase):
         self.wait_for("9.9.9")
         for f in ("server.py", "index.html", "js/leaflet.js"):
             self.assertEqual(oct(stat.S_IMODE(os.stat(os.path.join(self.app, *f.split("/"))).st_mode)), "0o644", f)
+
+    def test_updating_a_1_4_2_that_phones_use(self):
+        zipped = os.path.join(REPO, "builds", "Family-Dashboard-1.4.2.zip")
+        if not os.path.exists(zipped):
+            self.skipTest("no 1.4.2 zip here")
+        self.install(zipped, self.serve(build(os.path.join(self.tmp, "new"), "9.9.9")))
+        self.cfg["host"] = "0.0.0.0"
+        put(self.app, "config.json", self.cfg)
+        self.run_app()
+        host = {"Host": "192.168.1.20:%d" % self.port}
+        self.assertEqual(ask(self.port, "GET", "/api/config", headers=host, source=ELSEWHERE)[0], 200)  # what 1.4.2 lets anyone do
+        self.assertEqual(self.call("POST", "/api/update", {}), (200, {"ok": True, "version": "9.9.9"}))
+        self.wait_for("9.9.9")
+        cfg = get(self.app, "config.json")
+        self.assertEqual(cfg, dict(self.cfg, feed_key=cfg["feed_key"], feed_old_link=True))
+        self.assertEqual({n: get(self.app, n) for n in DATA}, DATA)
+        self.assertEqual(ask(self.port, "GET", "/family.ics", headers=host, source=ELSEWHERE)[0], 200)
+        self.assertEqual(ask(self.port, "GET", "/api/config", headers=host, source=ELSEWHERE)[0], 403)
 
     def test_open_to_the_wifi(self):
         """Started with "host" set the way the README says, and asked by another device."""

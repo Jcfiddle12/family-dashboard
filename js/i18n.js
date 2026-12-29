@@ -280,6 +280,7 @@ var I18N = (function () {
     "The zip in Downloads isn't the same as that version on GitHub, so it wasn't installed.": "El zip de Descargas no es igual a esa versión en GitHub, así que no se instaló.",
     "The update isn't the version it says it is, so it wasn't installed.": "La actualización no es la versión que dice ser, así que no se instaló.",
     "The update couldn't be copied, maybe because the storage is full. Your current version stays.": "No se pudo copiar la actualización, quizá porque el almacenamiento está lleno. Se queda tu versión actual.",
+    "The update has an error in it, so it wasn't installed. Your current version is untouched.": "La actualización tiene un error, así que no se instaló. Tu versión actual sigue igual.",
     "That zip is too big to be an update, so it wasn't installed.": "Ese zip es demasiado grande para ser una actualización, así que no se instaló.",
     "The answer was too big, so it wasn't used.": "La respuesta era demasiado grande, así que no se usó.",
     "Bad request.": "La solicitud no es válida.", "The dashboard couldn't save that. Try again.": "El panel no pudo guardar eso. Inténtalo de nuevo."
@@ -382,6 +383,7 @@ var I18N = (function () {
     [/^Couldn't load (.+)$/, "No se pudo cargar $1"],
     [/^Shows in (.+)'s color\.$/, "Se muestra con el color de $1."],
     [/^Weather alerts unavailable(.*)$/, "Alertas del clima no disponibles$1"],
+    [/^The update is missing (.+), so it wasn't installed\.$/, "A la actualización le falta $1, así que no se instaló."],
     [/^The calendar "(.*)" in that file has a link that can't be used, so nothing was changed\.$/, 'El calendario "$1" de ese archivo tiene un enlace que no se puede usar, así que no se cambió nada.'],
     [/^Dinner at (.+)$/, null]
   ];

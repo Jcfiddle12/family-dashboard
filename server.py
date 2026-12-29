@@ -3232,7 +3232,9 @@ def apply_update(cfg, overnight=False):
 def _install(cfg, overnight):
     import zipfile, io
     info, found = _find_update(cfg)
-    if info.get("source") == "online":
+    if not info["available"] or (overnight and not _for_the_dot(info)):  # GitHub may answer differently than at the check
+        raise ValueError("You're on the newest version.")
+    if info["source"] == "online":
         man = found
         want = str(man.get("sha256") or "").lower()
         if not _safe_link(info["link"]) or not _safe_link(man["url"]):
@@ -3242,12 +3244,10 @@ def _install(cfg, overnight):
         data = http_get(man["url"], timeout=120, fresh=True)
         if hashlib.sha256(data).hexdigest() != want:
             raise ValueError("The download didn't match its checksum, so it wasn't installed.")
-    elif info.get("source") == "downloads" and not overnight:
+    else:
         if info.get("verified") is False:
             raise ValueError("The zip in Downloads isn't the same as that version on GitHub, so it wasn't installed.")
         data = found
-    else:
-        raise ValueError("You're on the newest version.")
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         files = build_files(z)
     for need in ("server.py", "index.html", "setup.html"):
@@ -4116,10 +4116,11 @@ def keep_private():
     if hasattr(os, "geteuid") and os.geteuid() == 0 and os.stat(HERE).st_uid:
         return  # started once with sudo: files made now have to stay readable for the usual user
     os.umask(0o077)
-    for name in KEPT_FILES + ("backups", "cache"):  # made by older versions
+    for name in os.listdir(HERE):  # made by older versions
         path = os.path.join(HERE, name)
         try:
-            os.chmod(path, 0o700 if os.path.isdir(path) else 0o600)
+            if _is_kept(name) and name != "inbox_drop":  # another user may be the one dropping emails there
+                os.chmod(path, 0o700 if os.path.isdir(path) else 0o600)
         except OSError:
             pass
 
