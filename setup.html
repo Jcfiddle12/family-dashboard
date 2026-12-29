@@ -125,6 +125,7 @@ button.custom::after{content:"";position:absolute;inset:10px;border-radius:50%;b
 {
 const P = new URLSearchParams(location.search);
 let DEMO = P.has('demo') || location.protocol === 'file:';
+// The Family calendar starts out green, so new people get a green of their own only when the other colors are taken.
 const PALETTE = ['#4f8cff', '#e0569b', '#2bb673', '#e0913a', '#8b6cf0', '#1a9c9c', '#c2412d', '#64748b'];
 const HOLIDAYS = 'https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics';
 const $ = id => document.getElementById(id);
@@ -190,7 +191,10 @@ const customBtn = (cur, attr) => { const own = !!cur && !PALETTE.includes(cur); 
 const swatches = (cur, attr) => `<div class="swatches" role="group" aria-label="Color">${PALETTE.map(c => `<button type="button" ${attr} data-color="${c}" aria-label="Color ${c}" aria-pressed="${c === cur}" style="background:${c}"></button>`).join('')}${customBtn(cur, attr)}</div><div class="cw-host" hidden></div>`;
 const msg = (el, text, ok) => { el.className = 'msg ' + (ok === true ? 'ok' : ok === false ? 'bad' : ''); el.textContent = text; };
 const ampm = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-const nextColor = () => PALETTE.find(c => !S.people.some(p => p.color === c)) || PALETTE[0];
+const nextColor = () => {
+  const fam = (S.calendars.find(c => c.source === 'dashboard') || {}).color, free = PALETTE.filter(c => !S.people.some(p => p.color === c));
+  return free.find(c => c !== '#2bb673' && c !== fam) || free[0] || PALETTE[0];
+};
 function personColor(n) { const p = S.people.find(x => x.name === n); return p ? p.color : null; }
 
 /* The Family calendar on phones, and the dashboard on other devices. Only there when "host" in config.json lets them in. */

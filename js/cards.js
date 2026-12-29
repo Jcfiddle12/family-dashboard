@@ -72,7 +72,8 @@ function openFull(c){
   c.appendChild(x);
   fullIdle();
 }
-function fullIdle(){clearTimeout(fullTimer);fullTimer=setTimeout(closeFull,120000)}  // goes back on its own after 2 minutes untouched
+// goes back on its own after 2 minutes untouched, but not while something opened from it is still in front
+function fullIdle(){clearTimeout(fullTimer);fullTimer=setTimeout(function(){if($("modal").hidden)closeFull();else fullIdle()},120000)}
 document.addEventListener("click",function(e){
   if(e.target.closest(".full-x")||e.target.id==="fullScrim"){closeFull();return}
   if(document.body.classList.contains("painting")||!$("modal").hidden)return;
@@ -82,5 +83,5 @@ document.addEventListener("click",function(e){
   if(k==="calendar"||k==="weather"||e.target.closest(FULL_SKIP))return;
   openFull(c);
 });
-document.addEventListener("pointerdown",function(e){if(e.target.closest(".card-full"))fullIdle()});
-document.addEventListener("keydown",function(e){if(e.key==="Escape")closeFull()});
+document.addEventListener("pointerdown",function(e){if(fullTimer&&e.target.closest(".card-full,#modal,#toast"))fullIdle()});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&$("modal").hidden)closeFull()});

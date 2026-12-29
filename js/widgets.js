@@ -6,18 +6,23 @@ var board={layout:["clock","weather","flights"],note:{text:"",updated:""},meals:
 var upnextEvents=[],cdEvents=null,cdFetched=0;
 var ZONES=[["Pacific/Honolulu","Honolulu"],["America/Anchorage","Anchorage"],["America/Los_Angeles","Los Angeles"],["America/Denver","Denver"],["America/Phoenix","Phoenix"],["America/Chicago","Chicago"],["America/New_York","New York"],["America/Puerto_Rico","San Juan"],["America/Mexico_City","Mexico City"],["America/Sao_Paulo","São Paulo"],["Europe/London","London"],["Europe/Dublin","Dublin"],["Europe/Paris","Paris"],["Europe/Berlin","Berlin"],["Europe/Madrid","Madrid"],["Europe/Rome","Rome"],["Europe/Athens","Athens"],["Africa/Cairo","Cairo"],["Asia/Dubai","Dubai"],["Asia/Kolkata","India"],["Asia/Singapore","Singapore"],["Asia/Shanghai","Shanghai"],["Asia/Tokyo","Tokyo"],["Asia/Seoul","Seoul"],["Australia/Sydney","Sydney"],["Pacific/Auckland","Auckland"]];
 function widgetName(w){var x=WIDGETS.filter(function(a){return a[0]===w})[0];return x?x[2]:"Card"}
+var lightsOn=false;     // the Lights card is on the board, like flightsOn in core.js
+var boardKnown=false;  // false until the family's own board has arrived; the layout above is only a placeholder
 function applyLayout(){
-  var lay=board.layout||[];
+  var lay=board.layout||[],planes=boardKnown&&lay.indexOf("flights")>=0;
+  if(planes!==flightsOn){flightsOn=planes;if(planes)loadFlights();else if(syncStatus.fl){syncStatus.fl="";setStatus()}}
+  if((boardKnown&&hueOn())!==lightsOn){lightsOn=!lightsOn;if(lightsOn)loadHue()}  // at once, not at the next turn of the 10 second timer
   document.querySelectorAll(".side>[data-card]").forEach(function(el){
     var i=lay.indexOf(el.getAttribute("data-card"));
     el.hidden=i<0;el.style.order=i<0?"":String(i);
+    if(el.hidden&&el.classList.contains("card-full"))closeFull();
   });
 }
 function saveBoard(change){
-  return api.saveBoard(change).then(function(r){if(r&&r.board)board=r.board;applyLayout();renderWidgets()});
+  return api.saveBoard(change).then(function(r){if(r&&r.board){board=r.board;boardKnown=true}applyLayout();renderWidgets()});
 }
 function loadBoard(){
-  return api.board().then(function(r){if(r&&r.board){board=r.board;applyLayout();renderWidgets()}}).catch(function(){});
+  return api.board().then(function(r){if(r&&r.board){board=r.board;boardKnown=true;applyLayout();renderWidgets()}}).catch(function(){});
 }
 function swapWidget(slot,w){
   var lay=(board.layout||[]).slice(),i=lay.indexOf(slot),j=lay.indexOf(w);
@@ -29,7 +34,7 @@ function swapWidget(slot,w){
     if(w==="upnext")loadUpNext();
     if(w==="countdown")loadCountdownEvents();
     if(w==="hue")loadHue(true);
-    toast(j>=0?widgetName(w)+" and "+widgetName(slot)+" traded places":"Now showing "+widgetName(w),function(){$("modal").hidden=true;saveBoard({layout:before})});
+    toast(j>=0?widgetName(w)+" and "+widgetName(slot)+" traded places":"Now showing "+widgetName(w),function(){$("modal").hidden=true;saveBoard({layout:before}).catch(saveFailed)});
   });
 }
 function renderWidgets(){renderUpNext();renderCountdown();renderNote();renderMeals();renderHue();renderWorld()}
@@ -148,16 +153,22 @@ $("mlList").onclick=function(e){var b=e.target.closest("[data-meal]");if(b)editM
 function saveMeal(text){
   var k=$("sheet").getAttribute("data-mealday"),em=document.querySelector('#mealEmo [aria-pressed="true"]'),prev=(board.meals||{})[k];
   return saveBoard({meal:{date:k,text:text,emoji:em?em.getAttribute("data-mealemo"):""}}).then(function(){$("modal").hidden=true;render();
-    toast(text?"Dinner saved":"Dinner cleared",function(){saveBoard({meal:{date:k,text:prev?prev.text:"",emoji:prev?prev.emoji:""}}).then(render)})});
+    toast(text?"Dinner saved":"Dinner cleared",function(){saveBoard({meal:{date:k,text:prev?prev.text:"",emoji:prev?prev.emoji:""}}).then(render,saveFailed)})},saveFailed);
 }
 /* Philips Hue: room tiles, then single bulbs further down. Tap a tile to switch it, hold it to adjust. */
-var hue={paired:false,rooms:[],bulbs:[],chosen:[]},hueTouch=0,hueErr="";
+var hue={paired:false,rooms:[],bulbs:[],chosen:[]},hueTouch=0,hueErr="",hueKnown=false;  // known: the first answer has arrived
 var HUE_SWATCHES=["#ff3b30","#ff7a1a","#ffb02e","#ffd60a","#a8e05f","#34c759","#2ec4b6","#32ade6","#2f6bff","#5e5ce6","#af52de","#ff4fa3"];
 function hueOn(){return (board.layout||[]).indexOf("hue")>=0}
 function loadHue(force){
-  if(!hueOn()&&!force)return Promise.resolve();
+  if((!hueOn()||!screenAwake())&&!force)return Promise.resolve();
   if(Date.now()-hueTouch<4000&&!force)return Promise.resolve();
-  return api.hue().then(function(r){hue=r||{paired:false};hue.bulbs=hue.bulbs||[];hueErr=r&&r.error||"";renderHue()}).catch(function(e){hueErr="Lights unavailable";renderHue()});
+  return api.hue().then(function(r){hue=r||{paired:false};hue.bulbs=hue.bulbs||[];hueErr=r&&r.error||"";hueKnown=true;renderHue()}).catch(function(e){hueErr=/itself\.$/.test(e.message)?e.message:"Lights unavailable";renderHue()});
+}
+function hueSays(t){return /^Can't reach the Hue Bridge/.test(t)?"Can't reach your Hue Bridge. Check that it's plugged in and on the same Wi-Fi.":t}
+// what to say instead of the rooms, or nothing. "Connect" is only for a dashboard that really has no bridge.
+function hueNotice(){
+  if(hueErr&&!(hue.rooms||[]).length)return hueSays(hueErr);
+  return hueKnown?"":"Checking your lights...";
 }
 function hueRooms(){var c=hue.chosen||[];return (hue.rooms||[]).filter(function(r){return c.length?c.indexOf(r.id)>=0:r.type==="Room"})}
 function hueRoom(id){return (hue.rooms||[]).filter(function(r){return r.id===id})[0]}
@@ -221,8 +232,8 @@ function renderHue(){
   // with every light off, the button turns them all back on instead
   var anyOn=(hue.bulbs||[]).some(function(b){return b.on&&b.reachable!==false});
   $("hueAllOff").textContent=anyOn?"All off":"All on";$("hueAllOff").setAttribute("data-on",anyOn?"0":"1");
+  if(hueNotice()){el.innerHTML='<div class="empty-w">'+esc(hueNotice())+'</div>';return}
   if(!hue.paired){el.innerHTML='<div class="empty-w">Connect your Philips Hue Bridge to control your lights here.</div><div class="wrow"><button type="button" class="wbtn" data-hueset="1">Connect Hue</button></div>';return}
-  if(hueErr&&!(hue.rooms||[]).length){el.innerHTML='<div class="empty-w">'+esc(hueErr)+'</div>';return}
   var rs=hueRooms();
   if(!rs.length){el.innerHTML='<div class="empty-w">No rooms found on the bridge.</div>';return}
   var keep=el.scrollTop,html='<div class="hue-sec">Rooms</div><div class="hgrid">'+rs.map(function(r){return hueTile("room",r)}).join("")+'</div>';
@@ -251,7 +262,12 @@ function hueApply(kind,id,body){
   if(kind==="room")refreshRoom(o);else (hue.rooms||[]).forEach(function(r){if((r.lights||[]).indexOf(id)>=0)refreshRoom(r)});
   renderHue();updateHueSheet();
   var p=kind==="room"?api.hueGroup(id,body):api.hueLight(id,body);
-  p.then(function(x){if(x&&x.error)toast(x.error)}).catch(function(){toast("Lights unavailable")});
+  p.then(function(x){if(x&&x.error)throw new Error(x.error)}).catch(function(e){lightsFailed(e)});
+}
+// shows what the lights really are, after a change that didn't get through
+function lightsFailed(e){
+  var own=e instanceof TypeError||e instanceof SyntaxError||/^HTTP /.test(e.message);  // the browser's own words, not the dashboard's
+  toast(own?"Lights unavailable":hueSays(e.message));hueTouch=0;loadHue(true).then(function(){updateHueSheet();updateSensorSheet()});
 }
 function hueSendSoon(kind,id,body){clearTimeout(hueSendSoon._t);hueSendSoon._t=setTimeout(function(){hueApply(kind,id,body)},140)}
 /* tap = switch, hold = adjust */
@@ -285,20 +301,22 @@ $("hueAllOff").onclick=function(){
   var on=this.getAttribute("data-on")==="1",lit=(hue.bulbs||[]).filter(function(b){return b.on&&b.reachable!==false}).map(function(b){return b.id});
   switchBulbs(on);
   api.hueAll(on).then(function(r){
-    if(r&&r.error){toast(r.error);return}
+    if(r&&r.error)throw new Error(r.error);
     if(on||!r||!r.undo)return;
     toast("All lights are off",function(){
       switchBulbs(true,lit);  // on screen right away; the bridge gets each light's brightness and color back
       api.hueUndoOff().then(function(x){if(x&&x.error)toast(x.error);loadHue(true)}).catch(function(){toast("Lights unavailable");loadHue(true)});
     });
-  }).catch(function(){toast("Lights unavailable")});
+  }).catch(lightsFailed);
 };
 /* sensors: tap a motion sensor to turn it on or off, hold any sensor for its details */
 function setSensor(id,on){
   var x=hueSensor(id);if(!x)return;
   hueTouch=Date.now();x.on=on;if(!on)x.motion=false;renderHue();updateSensorSheet();
-  toast(on?x.name+" is on":x.name+" is off. Its motion automations won't run until it's back on.");
-  api.hueSensor(id,{on:on}).then(function(r){if(r&&r.error)toast(r.error)}).catch(function(){toast("Lights unavailable")});
+  api.hueSensor(id,{on:on}).then(function(r){
+    if(r&&r.error)throw new Error(r.error);
+    toast(on?x.name+" is on":x.name+" is off. Its motion automations won't run until it's back on.");
+  }).catch(lightsFailed);
 }
 function showSensor(id){
   var x=hueSensor(id);if(!x)return;
@@ -352,7 +370,7 @@ $("sheet").addEventListener("click",function(e){
   var on=e.target.closest("[data-hcon]");if(on){hueApply(kind,id,{on:on.getAttribute("data-hcon")==="1"});return}
   var sw=e.target.closest("[data-hccolor]");if(sw){hueApply(kind,id,{color:sw.getAttribute("data-hccolor")});var cb=$("hcCustom");if(cb)cb.style.setProperty("--cur",sw.getAttribute("data-hccolor"));return}
   var sc=e.target.closest("[data-hcscene]");
-  if(sc){hueTouch=Date.now();api.hueGroup(id,{scene:sc.getAttribute("data-hcscene")}).then(function(){toast("Scene set");setTimeout(function(){hueTouch=0;loadHue(true).then(updateHueSheet)},1200)});return}
+  if(sc){hueTouch=Date.now();api.hueGroup(id,{scene:sc.getAttribute("data-hcscene")}).then(function(x){if(x&&x.error)throw new Error(x.error);toast("Scene set");setTimeout(function(){hueTouch=0;loadHue(true).then(updateHueSheet)},1200)}).catch(lightsFailed);return}
   if(e.target.closest("#hcCustom")){
     var host=$("hcWheel"),o=kind==="room"?hueRoom(id):hueBulb(id),btn=$("hcCustom");
     if(!host.hidden){host.hidden=true;host.innerHTML="";return}
@@ -401,6 +419,10 @@ function widgetSettingsHTML(name){
 }
 function drawHueBox(){
   var b=$("hueBox");if(!b)return;
+  if(hueNotice()){  // no room list to pick from right now, so nothing here can empty the saved one
+    b.innerHTML='<div class="dr-note">'+esc(hueNotice())+'</div>'+(hue.paired?'<div><button type="button" class="btn" id="hueForget">Disconnect bridge</button></div>':"");
+    return;
+  }
   if(!hue.paired){
     b.innerHTML='<div class="k3" style="margin-top:0">Connect your Hue Bridge</div>'+
       '<div class="dr-note">1. Press the round button on top of the Hue Bridge.<br>2. Within 30 seconds, tap Connect.</div>'+

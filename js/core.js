@@ -83,7 +83,7 @@ function applyTheme(){
 // Overnight black screen (Settings, Screen). A tap wakes it; that first tap does nothing else.
 function setBlackout(on){
   var el=$("blackout");if(!el||el.hidden===!on)return;
-  el.hidden=!on;
+  el.hidden=!on;if(!on)screenBack();
   try{   // with Fully Kiosk's JavaScript interface turned on, also turn the backlight right down
     if(window.fully&&typeof fully.setScreenBrightness==="function"){
       if(on){savedBright=fully.getScreenBrightness();fully.setScreenBrightness(0)}
@@ -91,6 +91,9 @@ function setBlackout(on){
     }
   }catch(e){}
 }
+// nothing is asked for while nobody can see it: the page in the background, or the black screen up
+function screenAwake(){return !document.hidden&&$("blackout").hidden}
+function screenBack(){loadFlights();loadHue()}
 document.addEventListener("pointerdown",function(e){if(!$("blackout").hidden){wokeAt=Date.now();e.stopPropagation();e.preventDefault()}},true);
 ["click","pointerup","contextmenu"].forEach(function(t){document.addEventListener(t,function(e){if(Date.now()-wokeAt<500){e.stopPropagation();e.preventDefault()}},true)});
 function tickClock(){
@@ -120,8 +123,8 @@ function wxIcon(code,isDay){
 function compass(deg){return ["N","NE","E","SE","S","SW","W","NW"][Math.round(deg/45)%8]}
 function loadWeather(){
   if(DEMO)return renderWeather(demoWeather());
-  var L=cfg.location;
-  var url="https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+
+  var L=cfg.location,about=function(x){return Math.round(x*100)/100};  // within half a mile or so: enough for a forecast, not a street address
+  var url="https://api.open-meteo.com/v1/forecast?latitude="+about(L.lat)+"&longitude="+about(L.lon)+
     "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,uv_index,is_day"+
     "&hourly=temperature_2m,precipitation_probability,weather_code,is_day"+
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max,wind_speed_10m_max,precipitation_sum"+
@@ -162,8 +165,10 @@ function renderWeather(w){
 }
 
 /* ---------- flights ---------- */
-var flights=[];
+var flights=[],flightsOn=false;  // on: the Flights card is on the board (applyLayout in widgets.js)
+/* Every look tells the flight services roughly where home is, so it only asks while the card can be seen */
 function loadFlights(){
+  if(!flightsOn||!screenAwake())return;
   api.flights().then(function(d){flights=d.flights||[];renderFlights(d);syncStatus.fl="";setStatus()})
    .catch(function(e){$("flList").innerHTML='<div class="empty">Flight data unavailable right now.</div>';$("flCount").textContent="";syncStatus.fl="Flights offline";setStatus()});
 }

@@ -47,7 +47,8 @@ function showFlight(f){
     :'<div class="dr-note">Route not available for this flight.</div>';
   openSheet('<h2>'+esc(f.callsign)+(f.airline?' <span style="color:var(--muted);font-weight:500;font-size:20px">'+esc(f.airline)+'</span>':"")+'</h2>'+route+
     '<div class="flmap" id="flMap"><div class="nomap" id="noMap">Loading map...</div></div>'+
-    '<div id="flFacts">'+flightFacts(f)+'</div><div class="fphoto" id="flPhoto"></div>',null,true);
+    '<div id="flFacts">'+flightFacts(f)+'</div><div class="fphoto" id="flPhoto"></div>'+
+    (cfg.flights&&cfg.flights.source==="local"?"":'<div class="credit">Flight data: adsb.fi, adsb.lol, airplanes.live</div>'),null,true);
   flOpenHex=f.hex||null;
   drawFlightMap(f);
   if(f.hex)api.aircraft(f.hex).then(function(r){
@@ -125,7 +126,7 @@ function showWeather(){
         '<span style="color:var(--muted);font-size:14px">'+esc(WX[d.weather_code[i]]||"")+(d.wind_speed_10m_max?", wind "+Math.round(d.wind_speed_10m_max[i])+" mph":"")+'</span>'+
         '<span style="display:flex;align-items:center;gap:8px"><small>'+Math.round(lo)+'°</small><span class="wd-bar" style="flex:1"><i style="left:'+((lo-loAll)/span*100)+'%;right:'+((hiAll-hi)/span*100)+'%"></i></span><small><b style="color:var(--ink)">'+Math.round(hi)+'°</b></small></span>'+
         '<span class="rain">'+(d.precipitation_probability_max[i]>=10?d.precipitation_probability_max[i]+"%":"")+'</span></div>';
-    }).join("")+'</div>';
+    }).join("")+'</div><div class="credit">Weather data by Open-Meteo.com</div>';
   openSheet(html,null,true);
 }
 

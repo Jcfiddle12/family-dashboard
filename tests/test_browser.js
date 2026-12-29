@@ -1,5 +1,6 @@
 /* Opens the dashboard and Settings in a real browser. Needs Playwright and Python; no internet.
-   Run from the repo folder:  node tests/test_browser.js [folder for screenshots] */
+   Run from the repo folder:  node tests/test_browser.js [folder for screenshots]
+   ONLY="month view" node tests/test_browser.js   runs just the tests with that in their name */
 "use strict";
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -30,8 +31,12 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     if (route) await route(p);
     return p;
   }
+  let running = 0; const waiting = [];  // a few at a time: all at once is too much for a small computer, and then the timing goes off
   async function test(name, fn) {
+    if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+    if (running >= 6) await new Promise(r => waiting.push(r)); else running++;
     try { await fn(); console.log('ok    ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); }
+    if (waiting.length) waiting.shift()(); else running--;
   }
   // the first few requests for this address fail, like right after an update
   const failFirst = (url, n, how) => p => p.route(HOME + url, r => n-- > 0 ? how(r) : r.continue());
@@ -192,6 +197,285 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await show([soccer, dentist]); await p.evaluate(() => showEvent(events.find(e => e.title === 'Dentist')));
       assert.match(await p.innerText('.clash-row'), /^Overlaps with Soccer 4 PM to 5 PM$/);
       assert.deepStrictEqual(p.errors, []);
+    }),
+    test('month view: every label whole, one row of buttons, only the weeks it needs', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      // day n of the month has n events, up to 13, two of them overlapping; two trips cross the weeks
+      await p.evaluate(() => {
+        api.events = s => {
+          const m = anchor.getMonth(), y = anchor.getFullYear(), at = (d, h) => localIso(new Date(y, m, d, h)), list = [];
+          for (let d = 1; d <= 14; d++) for (let i = 0; i < Math.min(13, d - 1); i++) list.push({ title: 'Event ' + i + ' with a rather long name', start: at(d, 7 + i), end: at(d, 8 + i + (i ? 0 : 1)), person: 'Sam' });
+          for (const [a, b] of [[3, 12], [6, 9], [20, 27]]) list.push({ title: 'Trip ' + a, allDay: true, start: ymd(new Date(y, m, a)), end: ymd(new Date(y, m, b)), person: 'Alex' });
+          return Promise.resolve({ events: list.map((e, i) => Object.assign({ uid: 'm' + i, allDay: false, color: '#4f8cff', calendar: e.person }, e)), errors: [] });
+        };
+        window.look = () => {
+          const box = e => e.getBoundingClientRect(), cells = [...document.querySelectorAll('.mcell')], bad = [], head = [...document.querySelectorAll('.cal-head>*')].filter(e => e.offsetWidth);
+          cells.forEach(c => {
+            const q = box(c), n = eventsOn(parseDay(c.dataset.day)).length, more = c.querySelector('.more'), shown = c.querySelectorAll('.mev').length;
+            const bars = [...document.querySelectorAll('.mbar')].map(box).filter(r => r.top > q.top && r.top < q.bottom && r.left < q.right - 9 && r.right > q.left + 9);
+            c.querySelectorAll('.mev,.more').forEach(e => { const r = box(e); if (r.bottom > q.bottom - 1 || r.right > q.right || bars.some(b => b.bottom > r.top + 1 && b.top < r.bottom - 1)) bad.push(c.dataset.day + ' ' + e.textContent); });
+            if (bars.some(b => b.bottom > q.bottom - 1)) bad.push(c.dataset.day + ' bar');
+            if (shown + bars.length + (more ? +more.textContent.slice(1) : 0) !== n) bad.push(c.dataset.day + ' counts ' + shown + '+' + bars.length + ' of ' + n);
+          });
+          document.querySelectorAll('.cal-head .btn,.seg button,.legend-row>.btn').forEach(e => { if (e.offsetWidth && (e.offsetWidth < 48 || e.offsetHeight < 48)) bad.push('small ' + e.id); });
+          document.querySelectorAll('.cal-head>*,.legend-row>*').forEach(e => { if (box(e).right > box(document.getElementById('view')).right + 1) bad.push('off the edge ' + (e.id || e.className)); });
+          if (new Set(head.map(e => Math.round((box(e).top + box(e).bottom) / 2 / 4))).size > 1) bad.push('more than one row');
+          const t = document.getElementById('calTitle'); if (t.scrollWidth > t.clientWidth || t.scrollHeight > 48) bad.push('title cut off: ' + t.textContent);
+          return { bad, weeks: cells.length / 7, lines: document.querySelectorAll('.mev').length, buttons: head.map(e => e.id || e.className) };
+        };
+      });
+      let shots = 0;
+      for (const [w, h] of [[1280, 800], [1340, 800], [1097, 686]]) {
+        await p.setViewportSize({ width: w, height: h });
+        for (const lang of ['en', 'es']) for (const all of [false, true]) for (const [y, m, weeks] of [[2026, 1, 4], [2026, 8, 5], [2026, 7, 6]]) {
+          await p.evaluate(async ([lang, all, y, m]) => {
+            document.getElementById('addBtn').querySelector('.bl').textContent = 'Add'; document.getElementById('todayBtn').textContent = 'Today'; document.getElementById('vMonth').textContent = 'Month'; document.getElementById('vDay').textContent = 'Day';
+            I18N.apply('en'); I18N.apply(lang);
+            alerts = all ? [{ id: 'a', event: 'Winter Storm Warning', severity: 'Severe', description: '' }] : []; renderAlerts();
+            for (const id of ['healthBtn', 'bugBtn', 'inboxCount']) document.getElementById(id).hidden = !all;
+            document.getElementById('inboxCount').textContent = '12';
+            view = 'month'; anchor = new Date(y, m, 1); await loadEvents(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          }, [lang, all, y, m]);
+          const name = [w + 'x' + h, lang, all ? 'everything on' : 'plain', y + '-' + (m + 1)].join(', '), seen = await p.evaluate(() => look());
+          assert.deepStrictEqual(seen.bad, [], name); assert.strictEqual(seen.weeks, weeks, name);
+          assert.ok(seen.lines >= (weeks < 6 ? 15 : 4), name + ': ' + seen.lines);
+          if (all) for (const id of ['inboxBtn', 'healthBtn', 'bugBtn', 'setBtn', 'searchBtn']) assert.ok(seen.buttons.includes(id), name + ' ' + id);
+          if (SHOTS && all && weeks === 5) await p.screenshot({ path: path.join(SHOTS, 'month-' + ++shots + '.png') });
+        }
+      }
+      // an alert that arrives later makes room for itself at once, and tapping the +N opens the day
+      await p.setViewportSize({ width: 1280, height: 640 });
+      await p.evaluate(async () => { I18N.apply('en'); alerts = []; renderAlerts(); view = 'month'; anchor = new Date(2026, 8, 1); await loadEvents(); });
+      await p.waitForTimeout(100); await p.evaluate(() => { alerts = [{ id: 'a', event: 'Wind Advisory', severity: 'Moderate', description: '' }]; renderAlerts(); });
+      await p.waitForTimeout(100); assert.deepStrictEqual((await p.evaluate(() => look())).bad, []);
+      await p.click('[data-day="2026-09-13"] .more'); await p.waitForSelector('.dayview');
+      assert.strictEqual(await p.locator('.dv-ev').count(), 12);
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('narrow and upright screens: nothing off the right edge, and the calendar in reach', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      for (const layout of [['clock', 'weather', 'flights'], ['upnext', 'hue', 'meals'], ['countdown', 'note', 'world']]) {
+        await p.evaluate(l => saveBoard({ layout: l }).then(() => loadHue(true)), layout);
+        for (const [w, h] of [[1097, 686], [960, 600], [800, 1280], [600, 960]]) {
+          await p.setViewportSize({ width: w, height: h });
+          await p.waitForFunction(w => innerWidth === w && document.documentElement.scrollWidth <= w && document.getElementById('setBtn').getBoundingClientRect().right <= w, w, { timeout: 5000 }).catch(() => {});
+          const seen = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, off: [...document.querySelectorAll('.card,.cal .btn,.mcell,.chip,.side .card>*')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id || e.className),
+            day: document.querySelector('.mcell').getBoundingClientRect(), last: [...document.querySelectorAll('.mcell')].pop().getBoundingClientRect().bottom, tall: innerHeight }));
+          assert.deepStrictEqual([seen.wide <= 0, seen.off], [true, []], w + 'x' + h + ' ' + layout);
+          assert.ok(seen.last < seen.tall && seen.day.width > 60 && seen.day.height > 40, w + 'x' + h + ' ' + JSON.stringify(seen));
+          if (SHOTS && layout[0] === 'clock') await p.screenshot({ path: path.join(SHOTS, `narrow-${w}x${h}.png`) });
+        }
+      }
+      await p.locator('.mcell').nth(10).click(); await p.waitForSelector('.dayview');
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('things opened from a full screen card come up in front of it, and closing goes back to it', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      const front = sel => p.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return !!document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 30)).closest(sel); }, sel);
+      const full = async card => {  // tap the card's own background
+        await p.evaluate(c => saveBoard({ layout: ['clock', c, c === 'weather' ? 'flights' : 'weather'] }).then(() => { loadUpNext(); return loadHue(true); }), card);
+        await p.waitForTimeout(100); await p.locator(`[data-card=${card}]`).click({ position: { x: 5, y: 60 } });
+        assert.strictEqual(await p.locator(`[data-card=${card}].card-full`).count(), 1, card);
+      };
+      const inFront = async (card, open, inside) => {
+        await full(card); await open(); await p.waitForSelector('#modal:not([hidden]) ' + inside); assert.ok(await front('#sheet'), card + ' sheet');
+        if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'full-' + card + '.png') });
+        await p.click('#closeSheet'); assert.strictEqual(await p.isVisible('#modal'), false);
+        assert.ok(await front(`[data-card=${card}].card-full`), card + ' is back');
+      };
+      await inFront('meals', () => p.locator('.ml-row').nth(3).click(), '#mealIn');
+      await p.locator('.ml-row').nth(3).click(); await p.fill('#mealIn', 'Lentil soup'); await p.click('#mealSave'); await p.waitForSelector('#toast .undo');
+      assert.ok(await front('#toast'), 'the message is in front too'); await p.click('#toast .undo');
+      await p.waitForFunction(() => !/Lentil soup/.test(document.getElementById('mlList').textContent)); assert.strictEqual(await p.locator('.card-full').count(), 1);
+      await p.keyboard.press('Escape'); assert.strictEqual(await p.locator('.card-full').count(), 0);
+      await inFront('note', () => p.click('#noteEdit'), '#noteIn'); await p.click('.full-x');
+      await inFront('flights', () => p.locator('.fl').first().click(), '#flFacts'); await p.click('.full-x');
+      await inFront('upnext', () => p.locator('.un-row').first().click(), '#evTitle'); await p.click('.full-x');
+      await inFront('hue', async () => { await p.locator('.htile').first().hover({ position: { x: 20, y: 20 } }); await p.mouse.down(); await p.waitForSelector('#hcBri'); await p.mouse.up(); await p.waitForTimeout(50); }, '#hcBri');
+      // swapped for another card from its own sheet: the dark backdrop doesn't stay behind
+      await p.evaluate(() => showCardColor('hue')); await p.click('#wPick [data-widget=world]'); await p.waitForSelector('[data-card=world]:not([hidden])');
+      assert.strictEqual(await p.evaluate(() => document.body.classList.contains('has-full')), false);
+      await p.click('#closeSheet'); await p.evaluate(() => { document.getElementById('toast').hidden = true; });
+      // weather opens its forecast straight away
+      await p.click('#wxCard'); assert.ok(await front('#sheet')); await p.click('#closeSheet');
+      // the 2 minute timer waits for an open sheet; at night, dimming leaves the card in front of its backdrop
+      await p.evaluate(() => { window.later = []; const was = setTimeout; window.setTimeout = (f, ms) => ms === 120000 ? later.push(f) : was(f, ms); });
+      await full('note'); await p.click('#noteEdit'); await p.evaluate(() => later.pop()()); assert.strictEqual(await p.locator('.card-full').count(), 1);
+      await p.click('#closeSheet'); await p.evaluate(() => document.body.classList.add('dim')); assert.ok(await front('.card-full'));
+      await p.evaluate(() => later.pop()()); assert.strictEqual(await p.locator('.card-full').count(), 0);
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('the Lights card says it is checking, or that the bridge is out of reach, not to connect a paired one', async () => {
+      let answer; const waiting = new Promise(r => { answer = r; }), lights = async r => r.fulfill(await waiting);
+      const p = await open(p => p.route(HOME + '/api/hue', lights));
+      await p.route(HOME + '/api/board', r => r.fulfill({ json: { board: { layout: ['clock', 'hue', 'note'], note: { text: '' } } } }));
+      await p.goto(HOME); await p.waitForSelector('[data-card=hue]:not([hidden])'); await p.waitForTimeout(300);
+      const says = () => p.innerText('#hueList');
+      assert.strictEqual(await says(), 'Checking your lights...'); assert.strictEqual(await p.evaluate(() => I18N.lang()), 'en');
+      await p.evaluate(() => { document.getElementById('whatsNew').hidden = true; showCardColor('hue'); }); assert.doesNotMatch(await p.innerText('#hueBox'), /Connect/);
+      answer({ json: { paired: true, error: "Can't reach the Hue Bridge at 192.168.1.20. Is the tablet on the same Wi-Fi? (timed out)", rooms: [] } });
+      await p.waitForFunction(() => /reach/.test(document.getElementById('hueList').textContent + document.getElementById('hueBox').textContent));
+      assert.strictEqual(await says(), "Can't reach your Hue Bridge. Check that it's plugged in and on the same Wi-Fi.");
+      await p.waitForFunction(() => /reach/.test(document.getElementById('hueBox').textContent)); assert.strictEqual(await p.locator('#hueSaveRooms').count(), 0);  // would save an empty list
+      const next = async how => { await p.unroute(HOME + '/api/hue'); await p.route(HOME + '/api/hue', how); await p.evaluate(() => loadHue(true)); return says(); };
+      assert.strictEqual(await next(r => r.fulfill({ json: { paired: false } })), 'Connect your Philips Hue Bridge to control your lights here.\nConnect Hue');
+      const q = await open(async p => { await p.route(HOME + '/api/hue', down); await p.route(HOME + '/api/board', r => r.fulfill({ json: { board: { layout: ['clock', 'hue', 'note'] } } })); });
+      await q.goto(HOME); await q.waitForFunction(() => /unavailable/.test(document.getElementById('hueList').textContent), null, { timeout: 4000 });  // asked at once, not after 10 seconds
+      assert.deepStrictEqual(p.errors.concat(q.errors), []);
+    }),
+    test('a save that fails says so, puts the old choice back and keeps what was typed', async () => {
+      const mail = { id: 'q1', status: 'review', subject: 'Game moved', person: 'Robin', reason: 'sender', from: 'robin@example.com', time: '2026-01-01T00:00:00-06:00', result: 'Added' }, tried = [];
+      const soon = new Date(Date.now() + 36e5).toISOString(), later = new Date(Date.now() + 72e5).toISOString();
+      const p = await open(async p => {
+        await p.route(HOME + '/api/**', async r => {
+          const at = new URL(r.request().url()).pathname;
+          if (r.request().method() !== 'GET') { tried.push(at); return tried.length % 2 ? r.abort() : r.fulfill({ status: 500, contentType: 'text/plain', body: 'oops' }); }
+          if (at === '/api/inbox') return r.fulfill({ json: { log: [mail] } });
+          if (at === '/api/overrides') return r.fulfill({ json: { overrides: { 'Family|gone': { hidden: true, title: 'Old thing' } } } });
+          if (at === '/api/board') return r.fulfill({ json: { board: { layout: ['clock', 'note', 'meals'], note: { text: 'Old note' }, meals: {}, meal_recent: [], countdown: {}, world: [] } } });
+          if (at === '/api/events') return r.fulfill({ json: { events: [{ uid: 'e1', id: 'e1', title: 'Recital', start: soon, end: later, allDay: false, calendar: 'Family', color: '#2bb673', person: 'Robin', editable: true }], errors: [] } });
+          if (at === '/api/config') { const c = await (await r.fetch()).json(); return r.fulfill({ json: Object.assign(c, { whats_new: false, language: 'en', filters: [{ name: 'Trips', color: '#4f8cff', emoji: '' }] }) }); }
+          return r.continue();
+        });
+      });
+      await p.goto(HOME); await p.waitForFunction(() => events.length === 1 && document.getElementById('place').textContent === 'My Home');
+      const fails = async (name, act, still, words) => {
+        await p.evaluate(() => { document.getElementById('toast').hidden = true; }); const n = tried.length;
+        await act(); await p.waitForFunction(w => !document.getElementById('toast').hidden && document.getElementById('toast').textContent === w, words || "Couldn't save that. Try again.", { timeout: 4000 }).catch(() => { throw new Error(name + ' said nothing'); });
+        assert.ok(tried.length > n, name); if (still) assert.ok(await still(), name + ' changed anyway');
+      };
+      const value = (sel, v) => async () => await p.isVisible('#modal') && await p.inputValue(sel) === v, on = sel => p.getAttribute(sel, 'aria-pressed').then(v => v === 'true');
+      const event = () => p.evaluate(() => showEvent(events[0])), card = name => p.evaluate(n => showCardColor(n), name);
+      await p.locator('.ml-row').first().click(); await p.fill('#mealIn', 'Lentil soup');
+      await fails('dinner', () => p.click('#mealSave'), value('#mealIn', 'Lentil soup'));
+      await fails('dinner, with Enter', () => p.press('#mealIn', 'Enter'), value('#mealIn', 'Lentil soup')); await p.click('#closeSheet');
+      await p.click('#noteEdit'); await p.fill('#noteIn', 'A new note'); await fails('note', () => p.click('#noteSave'), value('#noteIn', 'A new note')); await p.click('#closeSheet');
+      assert.strictEqual(await p.innerText('#noteText'), 'Old note');
+      await card('countdown'); await p.fill('#cdLabel', 'The beach'); await p.fill('#cdDateIn', '2030-01-02'); await fails('countdown', () => p.click('#cdSave'), value('#cdLabel', 'The beach'));
+      await card('world'); await p.selectOption('[data-wz="0"]', 'Europe/London'); await fails('cities', () => p.click('#wcSave'), value('[data-wz="0"]', 'Europe/London'));
+      await card('note'); await fails('layout', () => p.click('#wPick [data-widget=weather]'), () => p.isVisible('[data-card=note]'));
+      await fails('card color', () => p.click('#tintPick [data-tint="#c2412d"]'), () => on('#tintPick [data-tint=""]'));
+      await fails('strength', () => p.click('[data-strength=strong]'), () => p.evaluate(() => document.querySelector('[data-strength=soft]').classList.contains('on')));
+      await event(); await fails('for whom', () => p.click('[data-who=Everyone]'), () => on('[data-who=Robin]'));
+      await fails('event color', () => p.click('[data-evcolor="#c2412d"]'), () => on('[data-evcolor=""]'));
+      await fails('emoji', () => p.click('[data-evemoji]:not(.none)'), () => on('[data-evemoji=""]'));
+      await fails('filters', () => p.click('[data-evfilter]'), async () => !await on('[data-evfilter]'));
+      await fails('count down to this', () => p.click('#cdThis'));
+      await fails('hide', async () => { await p.click('#hideEv'); await p.click('#hideEv'); }, async () => await p.innerText('#hideEv') === 'Hide this entry');
+      await fails('delete', async () => { await p.click('#delEv'); await p.click('#delEv'); }, async () => await p.innerText('#delEv') === 'Delete', "Couldn't delete that. Try again."); await p.click('#closeSheet');
+      await p.click('#addBtn'); await p.fill('#fTitle', 'Swim meet'); await p.fill('#fLoc', 'North pool');
+      await fails('add', () => p.click('#saveEv'), async () => await value('#fTitle', 'Swim meet')() && await p.inputValue('#fLoc') === 'North pool' && await p.isEnabled('#saveEv')); await p.click('#closeSheet');
+      await p.click('#inboxBtn'); await fails('assign', () => p.click('[data-who-assign=Everyone]'), () => on('[data-who-assign=Robin]')); await fails('keep', () => p.click('[data-keep]'));
+      await p.click('#tabHidden'); await fails('show again', () => p.click('[data-unhide]'), () => p.isVisible('[data-unhide]'));
+      await p.click('#tabPeople'); await p.waitForSelector('#addPersonForm'); await p.fill('#addPersonForm input', 'Chris');
+      await fails('add a person', () => p.click('#addPersonForm button'), async () => await p.inputValue('#addPersonForm input') === 'Chris' && await p.locator('.pp').count() === 1);
+      await fails('person color', () => p.click('[data-pcolor="0"][data-color="#c2412d"]'), () => on('[data-pcolor="0"][data-color="#4f8cff"]'));
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('an event that was added is not added twice when only its filters fail', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      await p.evaluate(() => { window.added = 0; const was = api.addFamily; api.addFamily = b => { added++; return was(b); }; api.saveOverride = () => Promise.reject(new Error('x')); });
+      await p.click('#addBtn'); await p.fill('#fTitle', 'Swim meet'); await p.locator('[data-addfilter]').first().click(); await p.click('#saveEv');
+      await p.waitForFunction(() => /^Added, but its filters weren't saved/.test(document.getElementById('toast').textContent));
+      assert.strictEqual(await p.isVisible('#modal'), false); assert.strictEqual(await p.evaluate(() => added), 1);
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('a slow answer for another month never replaces the month on screen', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      await p.evaluate(() => {
+        window.held = [];
+        api.events = (s, e, force) => new Promise((ok, no) => held.push({ force, month: s.getMonth(), ok: title => ok({ events: [{ uid: title, title, start: ymd(addDays(s, 9)), end: ymd(addDays(s, 10)), allDay: true, calendar: 'Family', color: '#2bb673' }], errors: [] }), no: () => no(new Error('x')) }));
+        view = 'month'; anchor = new Date(2027, 2, 1); render(); loadEvents(); go(1); window.asks = held.slice(); held.length = 0;
+      });
+      const titles = () => p.evaluate(() => new Promise(r => setTimeout(() => r(events.map(e => e.title).join()), 30)));
+      await p.evaluate(() => asks.filter(a => a.month === 1 || a.month === 2)[1].ok('April')); assert.strictEqual(await titles(), 'April');  // both grids start in the month before
+      await p.evaluate(() => asks[0].ok('March')); assert.strictEqual(await titles(), 'April');
+      // the same month asked for twice: the later question wins, whichever answer comes first
+      await p.evaluate(() => { held.length = 0; loadEvents(); loadEvents(); held[1].ok('new'); }); assert.strictEqual(await titles(), 'new');
+      await p.evaluate(() => held[0].ok('old')); assert.strictEqual(await titles(), 'new');
+      // a failed old question doesn't call this month offline, and a slow Refresh still brings its fresh events
+      await p.evaluate(() => { held.length = 0; loadEvents(); go(1); held[0].no(); held[1].ok('May'); }); assert.strictEqual(await titles(), 'May');
+      await p.evaluate(() => { held.length = 0; loadEvents(); loadEvents(); held[1].ok('May'); }); await titles(); await p.evaluate(() => held[0].no()); assert.strictEqual(await titles(), 'May');
+      assert.doesNotMatch(await p.innerText('#status'), /offline/);
+      await p.evaluate(() => { held.length = 0; loadEvents(true); loadEvents(); held[1].ok('cached'); }); assert.strictEqual(await titles(), 'cached');
+      await p.evaluate(() => held[0].ok('fresh')); assert.strictEqual(await titles(), 'fresh');
+      await p.evaluate(() => { held.length = 0; loadEvents(true); go(-1); held[1].ok('cached'); held[0].ok('May again'); }); await titles();
+      await p.evaluate(() => held.pop().ok('April, fresh')); assert.strictEqual(await titles(), 'April, fresh', 'moving on during a Refresh gets this month fresh too');
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('planes and lights are only asked for while someone can see them, and the forecast gets a rounded place', async () => {
+      const asked = [], sent = []; let layout = ['clock', 'weather', 'note'], hour = '2027-03-10T12:00:00';
+      const p = await open(async p => {
+        await p.clock.install({ time: new Date(hour) });
+        await p.route(HOME + '/api/flights', r => { asked.push('planes'); return r.fulfill({ json: { total: 1, home: { lat: 30, lon: -97 }, flights: [{ hex: 'abc123', callsign: 'TEST1', dist: 2, dir: 'N', alt: 5000 }] } }); });
+        await p.route(HOME + '/api/hue', r => { asked.push('lights'); return r.fulfill({ json: { paired: false } }); });
+        await p.route(HOME + '/api/board', r => r.request().method() === 'GET' ? r.fulfill({ json: { board: { layout, note: { text: '' } } } }) : r.fulfill({ json: { board: Object.assign({ note: {} }, r.request().postDataJSON()) } }));
+        await p.route(HOME + '/api/config', async r => r.fulfill({ json: Object.assign(await (await r.fetch()).json(), { whats_new: false, language: 'en', location: { name: 'Austin, TX', lat: 30.26715, lon: -97.74306 }, night_dim: { enabled: true, start: '22:00', end: '06:00', blackout: true } }) }));
+        await p.route(u => /open-meteo/.test(u.host), r => { sent.push(new URL(r.request().url()).searchParams); return r.abort(); });
+      });
+      const during = async secs => {  // counted in the page, so a request that is still on its way doesn't land in the next count
+        const n = await p.evaluate(() => { if (!window.asks) { window.asks = []; for (const [k, name] of [['flights', 'planes'], ['hue', 'lights']]) { const was = api[k]; api[k] = () => { asks.push(name); return was(); }; } } return asks.length; });
+        for (let i = 0; i < secs; i += 5) { await p.clock.runFor(5000); await p.waitForTimeout(20); }
+        return p.evaluate(n => asks.slice(n), n);
+      };
+      const atOnce = async act => { const n = await p.evaluate(() => asks.length); await act(); await p.waitForTimeout(100); return (await p.evaluate(n => asks.slice(n), n)).sort(); };
+      await p.goto(HOME); await p.waitForFunction(() => document.getElementById('place').textContent === 'Austin, TX');
+      assert.deepStrictEqual(await during(60), [], 'neither card is on the board'); assert.deepStrictEqual(asked, [], 'not at the start either');
+      assert.deepStrictEqual([sent[0].get('latitude'), sent[0].get('longitude')], ['30.27', '-97.74']);
+      layout = ['clock', 'flights', 'hue']; assert.deepStrictEqual(await atOnce(() => p.evaluate(() => loadBoard())), ['lights', 'planes'], 'as soon as the cards are there'); const seen = await during(60); assert.ok(seen.filter(x => x === 'planes').length >= 3 && seen.includes('lights'));
+      // the page in the background
+      await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.away }); away = true; });
+      assert.deepStrictEqual(await during(60), []);
+      assert.deepStrictEqual(await atOnce(() => p.evaluate(() => { away = false; document.dispatchEvent(new Event('visibilitychange')); })), ['lights', 'planes']);
+      // the plane details keep following the plane
+      await p.locator('.fl').first().click(); await p.waitForSelector('#flFacts'); assert.match(await p.innerText('.credit'), /^Flight data: adsb\.fi, adsb\.lol, airplanes\.live$/);
+      assert.ok((await during(30)).includes('planes')); await p.click('#closeSheet');
+      // night: the black screen comes up after a minute untouched
+      await p.clock.setSystemTime(new Date('2027-03-10T23:00:00')); await p.evaluate(() => { lastTouch = Date.now(); applyTheme(); });
+      assert.ok((await during(30)).includes('planes'), 'someone is still here'); await during(60); assert.strictEqual(await p.isVisible('#blackout'), true);
+      assert.deepStrictEqual(await during(60), []);
+      assert.deepStrictEqual(await atOnce(() => p.mouse.click(600, 600)), ['lights', 'planes'], 'at once after the tap that wakes it');
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('the health light pulses a few times, then stays still', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
+      const light = () => p.evaluate(() => { document.getElementById('healthBtn').hidden = true; void document.body.offsetWidth; showHealth([{ key: 'hue', title: 'x', since: '2026-01-01T00:00:00-06:00' }]); const a = document.querySelector('.hdot').getAnimations(); return a.map(x => x.effect.getComputedTiming().endTime); });
+      const [ends] = await light(); assert.ok(ends > 2000 && ends < 15000, String(ends));
+      await p.emulateMedia({ reducedMotion: 'reduce' }); assert.deepStrictEqual(await light(), []);
+      // a problem with the planes goes away with their card
+      await p.evaluate(() => saveBoard({ layout: ['clock', 'weather', 'note'] })); await p.evaluate(() => showHealth([{ key: 'flights', title: 'x', since: '2026-01-01T00:00:00-06:00' }]));
+      assert.strictEqual(await p.isVisible('#healthBtn'), false);
+    }),
+    test('an event over several days says when it ends, and the end follows the start in the add form', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      const when = async (a, b) => { await p.evaluate(([a, b]) => showEvent(Object.assign({}, events.filter(e => !e.allDay)[0], { s: new Date(a), e: new Date(b) })), [a, b]); return p.locator('#sheet .row span').nth(1).innerText(); };
+      assert.strictEqual(await when('2026-12-11T17:00:00', '2026-12-13T15:00:00'), 'Friday, December 11, 5 PM to Sunday, December 13, 3 PM');
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'over-days.png') });
+      assert.strictEqual(await when('2026-12-11T17:00:00', '2026-12-11T18:30:00'), 'Friday, December 11, 5 PM to 6:30 PM');
+      assert.strictEqual(await when('2026-12-11T17:00:00', '2026-12-12T00:00:00'), 'Friday, December 11, 5 PM to 12 AM');
+      assert.strictEqual(await when('2026-12-11T17:00:00', '2026-12-11T17:00:00'), 'Friday, December 11, 5 PM');
+      assert.strictEqual(await p.evaluate(() => { I18N.apply('es'); const t = I18N.tr('Friday, December 11, 5 PM to Sunday, December 13, 3 PM'); I18N.apply('en'); return t; }), 'Viernes, 11 de diciembre, 5 p. m. al domingo, 13 de diciembre, 3 p. m.');
+      await p.evaluate(() => { window.sent = []; api.addFamily = b => { sent.push([b.start.slice(0, 16), b.end.slice(0, 16)]); return Promise.reject(new Error('x')); }; });
+      const saved = async () => { await p.click('#saveEv'); await p.waitForFunction(() => sent.length); return p.evaluate(() => sent.pop()); }, end = () => p.inputValue('#fEnd');
+      await p.evaluate(() => showAdd({ day: new Date(2027, 0, 5), title: 'Practice' }));
+      await p.fill('#fStart', '15:30'); assert.strictEqual(await end(), '16:30');
+      await p.fill('#fEnd', '17:45'); await p.fill('#fStart', '09:00'); assert.strictEqual(await end(), '11:15'); assert.deepStrictEqual(await saved(), ['2027-01-05T09:00', '2027-01-05T11:15']);
+      await p.fill('#fStart', '23:00'); assert.strictEqual(await end(), '01:15'); assert.deepStrictEqual(await saved(), ['2027-01-05T23:00', '2027-01-06T01:15'], 'past midnight');
+      await p.fill('#fStart', '18:00'); await p.fill('#fEnd', '17:00'); assert.deepStrictEqual(await saved(), ['2027-01-05T18:00', '2027-01-05T19:00'], 'a slip still becomes one hour');
+      await p.fill('#fStart', '08:00'); await p.fill('#fEnd', '21:30'); assert.deepStrictEqual(await saved(), ['2027-01-05T08:00', '2027-01-05T21:30'], 'a long day stays long');
+      await p.click('#closeSheet'); await p.click('#wxCard'); assert.strictEqual(await p.innerText('.credit'), 'Weather data by Open-Meteo.com');
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('new people never get the Family calendar\'s green, and colors people have stay', async () => {
+      for (const has of [['#4f8cff'], ['#2bb673']]) {  // the second one already has the green, and keeps it
+        const p = await open(p => p.route(HOME + '/api/setup', async r => { const s = await (await r.fetch()).json(); s.people = has.map(color => ({ name: 'Alex', color, emails: [] })); return r.fulfill({ json: s }); }));
+        await p.goto(HOME + '/setup?settings&section=people'); await p.waitForSelector('#addPerson');
+        for (let i = 0; i < 5; i++) await p.click('#addPerson');
+        const colors = await p.evaluate(() => [...document.querySelectorAll('[data-person-color][aria-pressed=true]')].map(b => b.dataset.color));
+        assert.strictEqual(colors[0], has[0], 'not changed'); assert.ok(!colors.slice(1).includes('#2bb673'), colors.join()); assert.strictEqual(new Set(colors).size, 6);
+        if (has[0] === '#4f8cff') assert.deepStrictEqual(colors.slice(0, 3), ['#4f8cff', '#e0569b', '#e0913a']);
+        assert.deepStrictEqual(p.errors, []);
+      }
     }),
     test('Updates and backups says when it last checked and what it found', async () => {
       const p = await open(); let n = 0;

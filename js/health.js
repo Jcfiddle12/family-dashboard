@@ -13,7 +13,8 @@ function loadHealth(){
 }
 function showHealth(list){
   // a problem has to last a minute before the light comes on, so a blip doesn't flash it
-  healthProblems=list.filter(function(p){return Date.now()-new Date(p.since)>=60000});
+  // nobody asks for planes once their card is off the board, so an old problem with them would never clear
+  healthProblems=list.filter(function(p){return Date.now()-new Date(p.since)>=60000&&(p.key!=="flights"||flightsOn)});
   var b=$("healthBtn");if(!b)return;
   b.hidden=!healthProblems.length;
   b.setAttribute("aria-label",healthProblems.length===1?"1 thing needs a look":healthProblems.length+" things need a look");

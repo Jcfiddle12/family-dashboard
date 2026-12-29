@@ -3,11 +3,21 @@
 /* ---------- calendar ---------- */
 function visibleRange(){
   if(view==="day"){var s=startOfDay(anchor);return [s,addDays(s,1)]}
-  var first=new Date(anchor.getFullYear(),anchor.getMonth(),1),s2=weekStart(first);return [s2,addDays(s2,42)];
+  var first=new Date(anchor.getFullYear(),anchor.getMonth(),1),s2=weekStart(first);return [s2,addDays(s2,monthWeeks(first)*7)];
 }
+// how many weeks a month touches: 4, 5 or 6
+function monthWeeks(first){return Math.ceil((first.getDay()+new Date(first.getFullYear(),first.getMonth()+1,0).getDate())/7)}
+var evAsked=0,evShown=0;
+/* resolves to true when the new events are on screen, false when they couldn't be had */
 function loadEvents(force){
-  var r=visibleRange();
+  var r=visibleRange(),n=++evAsked;
+  function onScreen(){var now=visibleRange();return +now[0]===+r[0]&&+now[1]===+r[1]}
   return Promise.all([api.events(r[0],r[1],force===true),api.overrides().catch(function(){return {overrides:overrides}})]).then(function(res){
+    // a slow answer for a month or day that isn't on screen any more must not replace what is,
+    // and one that was asked for earlier must not undo a newer one (Refresh answers late but is always fresh)
+    if(!onScreen())return force===true?loadEvents():null;
+    if(n<evShown&&force!==true)return null;
+    evShown=Math.max(evShown,n);
     var d=res[0];overrides=res[1].overrides||{};applyCardColors();
     events=buildEvents(d.events);
     loadUpNext();loadCountdownEvents();renderWidgets();
@@ -15,8 +25,12 @@ function loadEvents(force){
     syncStatus.cal=(d.errors&&d.errors.length)?"Couldn't load "+d.errors.map(function(x){return String(x).split(":")[0]}).join(", ")
       :st.length?"Offline, showing calendars saved at "+fmtTime(new Date(st.map(function(x){return x.saved}).sort()[0]))
       :"Updated "+fmtTime(new Date());
-    setStatus();render();
-  }).catch(function(e){syncStatus.cal="Calendar offline";setStatus();render()});
+    setStatus();render();return true;
+  }).catch(function(e){
+    if(force===true&&!onScreen())return false;
+    if(!onScreen()||(n<evShown&&force!==true))return null;  // something newer is already on screen
+    syncStatus.cal="Calendar offline";setStatus();render();return false;
+  });
 }
 function eventsOn(day){
   var ds=startOfDay(day),de=addDays(ds,1);
@@ -86,20 +100,38 @@ function renderNotice(){
 }
 var monthFit=3;
 function fitMonth(){
+  if(view!=="month")return;
   // How many event lines fit in a day box at this screen size
   var cell=document.querySelector(".mcell:not(.other)")||document.querySelector(".mcell");if(!cell)return;
   var num=cell.querySelector(".mn"),cs=getComputedStyle(cell);
   var room=cell.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-(num?num.offsetHeight:20);
-  var fit=Math.max(1,Math.floor((room+3)/(18+2+3)));
+  var fit=Math.max(0,Math.floor((room+3)/(18+2+3)));  // none at all on a very low screen: then the day only says +N
   if(fit!==monthFit){monthFit=fit;render()}
 }
-window.addEventListener("resize",function(){if(view==="month")fitMonth()});
+/* The top row is always one line. When something doesn't fit (a long month name, Spanish, the health light,
+   the Dev build's bug button), it gets tighter one step at a time: the .s1 to .s6 rules in dashboard.css. */
+var headText=["",""],headFits="";
+function fitHead(){
+  headFits=headText[0];
+  var t=$("calTitle"),h=t.parentNode;
+  function set(n){h.className="cal-head";for(var i=1;i<=n;i++)h.classList.add("s"+i);
+    var x=I18N.tr(headText[n===5?1:0]);if(t.textContent!==x)t.textContent=x}
+  for(var n=0;n<=6;n++){
+    set(n);
+    if(t.scrollWidth<=t.clientWidth&&t.scrollHeight<=48&&h.scrollWidth<=h.clientWidth)break;
+  }
+}
+// anything that changes the room there is (the window, an alert, the health light) fits both again
+if(window.ResizeObserver)new ResizeObserver(function(){requestAnimationFrame(function(){fitHead();fitMonth()})}).observe($("view").parentNode);
+if(window.MutationObserver)new MutationObserver(fitHead).observe(document.querySelector(".cal-head"),{subtree:true,attributes:true,attributeFilter:["hidden"]});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){fitHead();fitMonth()});
 function render(){
   renderLegend();
   var today=startOfDay(new Date()),v=$("view");
   if(view==="day"){
     var d=startOfDay(anchor),list=eventsOn(d),now=new Date();
-    $("calTitle").textContent=(sameDay(d,today)?"Today, ":sameDay(d,addDays(today,1))?"Tomorrow, ":"")+DOWL[d.getDay()]+", "+MONTHS[d.getMonth()]+" "+d.getDate();
+    var near=sameDay(d,today)?"Today, ":sameDay(d,addDays(today,1))?"Tomorrow, ":"";
+    headText=[near+DOWL[d.getDay()]+", "+MONTHS[d.getMonth()]+" "+d.getDate(),near+DOW[d.getDay()]+", "+MONTHS[d.getMonth()].slice(0,3)+" "+d.getDate()];
     v.className="dayview";
     var alld=list.filter(function(e){return e.allDay}),timed=list.filter(function(e){return !e.allDay});
     var meta=function(ev){
@@ -133,12 +165,12 @@ function render(){
     }
     v.innerHTML=dh;
   }else{
-    var first=new Date(anchor.getFullYear(),anchor.getMonth(),1),gs=weekStart(first);
-    $("calTitle").textContent=MONTHS[first.getMonth()]+" "+first.getFullYear();
-    v.className="month";
+    var first=new Date(anchor.getFullYear(),anchor.getMonth(),1),gs=weekStart(first),weeks=monthWeeks(first);
+    headText=[MONTHS[first.getMonth()]+" "+first.getFullYear(),MONTHS[first.getMonth()].slice(0,3)+" "+first.getFullYear()];
+    v.className="month";v.style.setProperty("--weeks",weeks);
     var mh=DOW.map(function(n,i){return '<div class="mdow" style="grid-row:1;grid-column:'+(i+1)+'">'+n+'</div>'}).join("");
-    var LANE=22,MAXL=Math.max(1,Math.min(3,monthFit-1)),bars="";
-    for(var w=0;w<6;w++){
+    var LANE=22,MAXL=Math.min(3,monthFit,Math.max(1,monthFit-1)),bars="";
+    for(var w=0;w<weeks;w++){
       var ws=addDays(gs,w*7),we=addDays(ws,7);
       // multi-day all-day events (trips, vacations) become one bar across the week
       var spans=events.filter(function(e){
@@ -153,23 +185,24 @@ function render(){
           if(lanes[L].every(function(r){return c1<=r[0]||c0>=r[1]})){lanes[L].push([c0,c1]);placed.push({e:e,c0:c0,c1:c1,L:L});return}
         }
       });
-      var used=lanes.filter(function(l){return l&&l.length}).length,barKeys={};
+      var barKeys={};
       placed.forEach(function(p){
         barKeys[p.e.key]=1;
         var contL=p.e.s<addDays(ws,p.c0),contR=p.e.e>addDays(ws,p.c1);
         var allOther=true;for(var q=p.c0;q<p.c1;q++){if(addDays(ws,q).getMonth()===first.getMonth())allOther=false}
-        bars+='<button class="mbar'+(contL?" contL":"")+(contR?" contR":"")+(allOther?" other":"")+'" data-ev="'+events.indexOf(p.e)+'" style="--c:'+esc(p.e.color)+';grid-row:'+(w+2)+';grid-column:'+(p.c0+1)+' / '+(p.c1+1)+';margin-top:'+(31+p.L*LANE)+'px">'+esc((contL?"":"")+dispTitle(p.e))+'</button>';
+        bars+='<button class="mbar'+(contL?" contL":"")+(contR?" contR":"")+(allOther?" other":"")+'" data-ev="'+events.indexOf(p.e)+'" style="--c:'+esc(p.e.color)+';grid-row:'+(w+2)+';grid-column:'+(p.c0+1)+' / '+(p.c1+1)+';margin-top:calc(var(--bar,31px) + '+p.L*LANE+'px)">'+esc((contL?"":"")+dispTitle(p.e))+'</button>';
       });
       for(var dc=0;dc<7;dc++){
         var day=addDays(ws,dc),all=eventsOn(day).filter(function(e){return !barKeys[e.key]});
         var loud=all.filter(function(e){return !e.quiet}),quiet=all.filter(function(e){return e.quiet});
-        var room=Math.max(1,monthFit-used),shown,more=0;
-        if(loud.length>room){shown=loud.slice(0,Math.max(1,room-1));more=loud.length-shown.length}
-        else{shown=loud.concat(quiet.slice(0,room-loud.length))}
-        mh+='<button class="mcell'+(day.getMonth()!==first.getMonth()?" other":"")+(sameDay(day,today)?" today":"")+'" style="grid-row:'+(w+2)+';grid-column:'+(dc+1)+'" data-day="'+ymd(day)+'"><span class="mn">'+day.getDate()+(all.some(function(e){return clashes(e,day).length})?'<span class="clash" role="img" aria-label="Overlapping events">'+CLASH_ICON+'</span>':"")+'</span>'+
+        // bars over this day, down to the lowest one; what doesn't fit under them becomes the +N by the date
+        var used=placed.reduce(function(m,p){return dc>=p.c0&&dc<p.c1?Math.max(m,p.L+1):m},0);
+        var room=Math.max(0,monthFit-used),shown=loud.slice(0,room),more=loud.length-shown.length;
+        shown=shown.concat(quiet.slice(0,room-shown.length));
+        mh+='<button class="mcell'+(day.getMonth()!==first.getMonth()?" other":"")+(sameDay(day,today)?" today":"")+'" style="grid-row:'+(w+2)+';grid-column:'+(dc+1)+'" data-day="'+ymd(day)+'"><span class="mn"><b>'+day.getDate()+'</b>'+(all.some(function(e){return clashes(e,day).length})?'<span class="clash" role="img" aria-label="Overlapping events">'+CLASH_ICON+'</span>':"")+(more?'<span class="more" aria-label="+'+more+' more">+'+more+'</span>':"")+'</span>'+
           (used?'<span class="lanes" style="height:'+(used*LANE-3)+'px"></span>':"")+
           shown.map(function(ev){return '<span class="mev'+(ev.quiet?" quiet":"")+'" style="--c:'+esc(ev.color)+'">'+dotsHTML(ev)+'<span>'+esc(dispTitle(ev))+'</span></span>'}).join("")+
-          (more?'<span class="more">+'+more+' more</span>':"")+'</button>';
+          '</button>';
       }
     }
     mh+=bars;
@@ -177,6 +210,7 @@ function render(){
     fitMonth();
   }
   $("vDay").classList.toggle("on",view==="day");$("vMonth").classList.toggle("on",view==="month");
+  if(headText[0]!==headFits)fitHead();  // the same title still fits; the observers above see to everything else
 }
 var sheetEv=null;
 function showEvent(ev){
@@ -186,7 +220,9 @@ function showEvent(ev){
     var last=addDays(ev.e,-1);
     when=DOWL[ev.s.getDay()]+", "+MONTHS[ev.s.getMonth()]+" "+ev.s.getDate()+(sameDay(ev.s,last)?"":" to "+MONTHS[last.getMonth()]+" "+last.getDate())+" (all day)";
   }else{
-    when=DOWL[ev.s.getDay()]+", "+MONTHS[ev.s.getMonth()]+" "+ev.s.getDate()+", "+fmtTime(ev.s)+(+ev.e>+ev.s?" to "+fmtTime(ev.e):"");
+    // midnight still belongs to the evening before
+    var endDay=sameDay(ev.s,new Date(ev.e-1))||+ev.e<=+ev.s?"":DOWL[ev.e.getDay()]+", "+MONTHS[ev.e.getMonth()]+" "+ev.e.getDate()+", ";
+    when=DOWL[ev.s.getDay()]+", "+MONTHS[ev.s.getMonth()]+" "+ev.s.getDate()+", "+fmtTime(ev.s)+(+ev.e>+ev.s?" to "+endDay+fmtTime(ev.e):"");
   }
   openSheet('<h2 id="evTitle">'+esc(dispTitle(ev))+'</h2>'+
     '<div class="row"><span class="k">When</span><span>'+esc(when)+'</span></div>'+clashRow(ev)+
@@ -224,6 +260,13 @@ function showAdd(prefill){
     '<div class="err" id="fErr"></div></form>',
     '<div class="actions"><button class="btn" id="closeSheet">Cancel</button><button class="btn primary" id="saveEv">Save</button></div>');
   $("fAll").onchange=function(){$("fTimes").style.display=this.checked?"none":""};
+  // moving the start moves the end along, so the event keeps its length
+  var len=60;
+  $("fEnd").oninput=function(){if(this.value&&$("fStart").value)len=(minutesOf(this.value)-minutesOf($("fStart").value)+1440)%1440};
+  $("fStart").oninput=function(){
+    if(!this.value)return;var m=(minutesOf(this.value)+len)%1440;
+    $("fEnd").value=String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+  };
   setTimeout(function(){try{$("fTitle").focus()}catch(e){}},50);
 }
 function saveAdd(){
@@ -236,7 +279,10 @@ function saveAdd(){
   if(all){body.start=day;body.end=ymd(addDays(d,1))}
   else{
     var s=new Date(d),e=new Date(d),a=$("fStart").value.split(":"),b=$("fEnd").value.split(":");
-    s.setHours(+a[0],+a[1]);e.setHours(+b[0],+b[1]);if(e<=s)e=new Date(s.getTime()+3600000);
+    s.setHours(+a[0],+a[1]);e.setHours(+b[0],+b[1]);
+    // an end before the start is after midnight (a party from 9 PM to 1 AM); over 12 hours it's more likely a slip, so one hour
+    if(e<=s)e.setDate(e.getDate()+1);
+    if(e-s>12*36e5&&e.getDate()!==s.getDate())e=new Date(s.getTime()+3600000);
     body.start=localIso(s);body.end=localIso(e);
   }
   $("saveEv").disabled=true;
@@ -244,16 +290,27 @@ function saveAdd(){
   var lastAdded=null;
   api.addFamily(body).then(function(r){
     var ev=r&&r.event,fam=familyCal();lastAdded=ev&&ev.id||null;
+    // the event itself is saved by now: if only its filters fail, saving again would add it twice
     var tag=ev&&fam&&addPicked.length?api.saveOverride({key:fam.name+"|"+(ev.uid||ev.id),filters:addPicked}):Promise.resolve();
-    return tag;
-  }).then(function(){
-    if(addFromInbox){api.inboxAction(addFromInbox,"dismiss",{note:"Added by hand"}).then(loadInbox);addFromInbox=null}
-    $("modal").hidden=true;anchor=d;loadEvents();toast("Added "+title,lastAdded?function(){var id=lastAdded;api.delFamily(id).then(function(){loadEvents()})}:null)})
-    .catch(function(err){$("fErr").textContent="Could not save: "+err.message;$("saveEv").disabled=false});
+    return tag.then(function(){return true},function(){return false});
+  }).then(function(tagged){
+    $("modal").hidden=true;anchor=d;loadEvents();
+    if(tagged)toast("Added "+title,lastAdded?function(){var id=lastAdded;api.delFamily(id).then(function(){loadEvents()},saveFailed)}:null);
+    else toast("Added, but its filters weren't saved. Tap the event to set them.");
+    if(addFromInbox){api.inboxAction(addFromInbox,"dismiss",{note:"Added by hand"}).then(loadInbox,saveFailed);addFromInbox=null}
+  }).catch(function(){if($("fErr"))$("fErr").textContent="Couldn't save that. Try again.";if($("saveEv"))$("saveEv").disabled=false;saveFailed()});
 }
 function localIso(d){var o=-d.getTimezoneOffset(),sg=o>=0?"+":"-";o=Math.abs(o);
   return ymd(d)+"T"+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")+":00"+sg+String(Math.floor(o/60)).padStart(2,"0")+":"+String(o%60).padStart(2,"0")}
 document.addEventListener("keydown",function(e){if(e.key==="Enter"&&e.target&&e.target.id==="mealIn"){e.preventDefault();saveMeal(e.target.value.trim())}});
+/* when a save fails: say so and leave everything as it was, with typed text still there to try again */
+function saveFailed(){toast("Couldn't save that. Try again.")}
+// marks one button of a row as chosen; the answer puts the mark back where it was
+function choose(list,el){
+  var btns=[].slice.call(list),old=btns.filter(function(x){return x.getAttribute("aria-pressed")==="true"})[0];
+  function mark(y){btns.forEach(function(x){x.setAttribute("aria-pressed",x===y?"true":"false")})}
+  mark(el);return function(){mark(old)};
+}
 var toastTimer;
 function toast(msg,undo){
   var t=$("toast");t.innerHTML="";var sp=document.createElement("span");sp.textContent=msg;t.appendChild(sp);
