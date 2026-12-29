@@ -1,18 +1,8 @@
 /* Family Dashboard: Hold to add, jump to date, search, weather alerts, swiping */
 "use strict";
 /* ---------- press and hold a day to add an event ---------- */
-(function(){
-  var t=null,sx=0,sy=0,fired=false;
-  $("view").addEventListener("pointerdown",function(e){
-    var c=e.target.closest(".mcell");if(!c||e.target.closest(".mbar"))return;
-    sx=e.clientX;sy=e.clientY;fired=false;clearTimeout(t);
-    t=setTimeout(function(){t=null;fired=true;showAdd({day:parseDay(c.getAttribute("data-day"))})},550);
-  });
-  $("view").addEventListener("pointermove",function(e){if(t&&(Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10)){clearTimeout(t);t=null}});
-  ["pointerup","pointercancel","pointerleave"].forEach(function(n){$("view").addEventListener(n,function(){clearTimeout(t);t=null})});
-  $("view").addEventListener("click",function(e){if(fired){fired=false;e.stopPropagation();e.preventDefault()}},true);
-  $("view").addEventListener("contextmenu",function(e){e.preventDefault()});
-})();
+onHold($("view"),".mcell",550,function(c){showAdd({day:parseDay(c.getAttribute("data-day"))})},".mbar");
+$("view").addEventListener("contextmenu",function(e){e.preventDefault()});
 
 /* ---------- jump to a month or date ---------- */
 var jumpYear=null;

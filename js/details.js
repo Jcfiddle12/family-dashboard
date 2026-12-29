@@ -52,7 +52,7 @@ function showFlight(f){
     '<div id="flFacts">'+flightFacts(f)+'</div><div class="fphoto" id="flPhoto"></div>',null,true);
   flOpenHex=f.hex||null;
   drawFlightMap(f);
-  if(f.hex&&!DEMO)getJSON("/api/aircraft/"+f.hex).then(function(r){
+  if(f.hex)api.aircraft(f.hex).then(function(r){
     var a=r.aircraft||{};if(!flOpenHex||flOpenHex!==f.hex)return;
     var bits=[];if(a.manufacturer)bits.push(esc(a.manufacturer)+" "+esc(a.type||""));if(a.registered_owner)bits.push("Operated by "+esc(a.registered_owner));
     $("flPhoto").innerHTML=(a.url_photo_thumbnail?'<img src="'+esc(a.url_photo_thumbnail)+'" alt="Photo of this aircraft" onerror="this.remove()">':"")+'<div>'+bits.join("<br>")+(a.url_photo_thumbnail?'<br><small>Photo: airport-data.com</small>':"")+'</div>';

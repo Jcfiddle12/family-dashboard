@@ -57,6 +57,7 @@ function buildEvents(raw){
     o.quiet=o.cals.every(function(c){return calQuiet(c.name)});
     out.push(o);
   });
+  findClashes(out);
   return out;
 }
 /* Up next */
@@ -67,7 +68,7 @@ function loadUpNext(){
 }
 function renderUpNext(){
   var now=new Date(),list=upnextEvents.filter(function(e){
-    if(e.cals.every(function(c){return hidden.indexOf(c.name)>=0}))return false;
+    if(calHidden(e))return false;
     return e.allDay?e.e>startOfDay(now):e.e>now;
   }).sort(function(a,b){return (a.s-b.s)||(b.allDay-a.allDay)}).slice(0,12);
   if(!list.length){$("unList").innerHTML='<div class="empty-w">Nothing in the next two weeks.</div>';return}
@@ -161,6 +162,25 @@ function loadHue(force){
 function hueRooms(){var c=hue.chosen||[];return (hue.rooms||[]).filter(function(r){return c.length?c.indexOf(r.id)>=0:r.type==="Room"})}
 function hueRoom(id){return (hue.rooms||[]).filter(function(r){return r.id===id})[0]}
 function hueBulb(id){return (hue.bulbs||[]).filter(function(b){return b.id===id})[0]}
+function hueSensor(id){return (hue.sensors||[]).filter(function(x){return x.id===id})[0]}
+function agoText(iso){
+  if(!iso)return "";var m=Math.round((Date.now()-new Date(iso))/6e4);
+  if(m<1)return "just now";if(m<60)return m+" min ago";if(m<1440)return Math.round(m/60)+" h ago";return Math.round(m/1440)+" d ago";
+}
+function sensorStatus(x){
+  if(x.reachable===false)return "Unreachable";
+  if(x.kind==="switch")return x.last?"Used "+agoText(x.last):"Not used yet";
+  if(!x.on)return "Off";
+  if(x.motion)return "Motion now";
+  return x.last?"Motion "+agoText(x.last):"No motion yet";
+}
+function sensorTile(x){
+  var off=x.reachable===false||(x.kind==="motion"&&!x.on),low=x.battery!=null&&x.battery<=20;
+  var extra=(x.kind==="motion"&&x.temp_f!=null&&!off?" · "+x.temp_f+"°":"");
+  return '<button type="button" class="htile sens'+(off?" off":"")+(x.motion&&!off?" live":"")+'" data-ht="sensor" data-hid="'+esc(x.id)+'"'+(x.reachable===false?' aria-disabled="true"':"")+'>'+
+    '<span class="hn">'+esc(x.name)+'</span>'+
+    '<span class="hs"><span>'+sensorStatus(x)+'</span>'+extra+(low?' <b class="lowb">Battery '+x.battery+'%</b>':"")+'</span></button>';
+}
 function hueLum(hex){var h=(hex||"#ffffff").replace("#",""),c=[0,2,4].map(function(i){var v=parseInt(h.substr(i,2),16)/255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)});return .2126*c[0]+.7152*c[1]+.0722*c[2]}
 function ctHex(ct){
   var k=Math.max(10,Math.min(400,1e6/Math.max(1,ct)/100)),r,g,b;
@@ -198,6 +218,9 @@ function hueTile(kind,o){
 function renderHue(){
   var el=$("hueList");if(!el)return;
   $("hueAllOff").hidden=!hue.paired||!hueRooms().length;
+  // with every light off, the button turns them all back on instead
+  var anyOn=(hue.bulbs||[]).some(function(b){return b.on&&b.reachable!==false});
+  $("hueAllOff").textContent=anyOn?"All off":"All on";$("hueAllOff").setAttribute("data-on",anyOn?"0":"1");
   if(!hue.paired){el.innerHTML='<div class="empty-w">Connect your Philips Hue Bridge to control your lights here.</div><div class="wrow"><button type="button" class="wbtn" data-hueset="1">Connect Hue</button></div>';return}
   if(hueErr&&!(hue.rooms||[]).length){el.innerHTML='<div class="empty-w">'+esc(hueErr)+'</div>';return}
   var rs=hueRooms();
@@ -207,8 +230,13 @@ function renderHue(){
     var bs=roomBulbs(r).filter(function(b){if(seen[b.id])return false;seen[b.id]=1;return true});
     return bs.length?'<div class="hue-sub">'+esc(r.name)+'</div><div class="hgrid">'+bs.map(function(b){return hueTile("bulb",b)}).join("")+'</div>':"";
   }).join("");
+  var inRoom={};(hue.rooms||[]).forEach(function(r){if(r.type==="Room")(r.lights||[]).forEach(function(i){inRoom[i]=1})});
+  var loose=(hue.bulbs||[]).filter(function(b){return !inRoom[b.id]});
+  if(loose.length)groups+='<div class="hue-sub">Not in a room</div><div class="hgrid">'+loose.map(function(b){return hueTile("bulb",b)}).join("")+'</div>';
   if(groups)html+='<div class="hue-sec" style="margin-top:16px">Bulbs</div>'+groups;
-  html+='<div class="hue-tip">Tap to turn on or off. Hold for brightness and color.</div>';
+  var ss=hue.sensors||[];
+  if(ss.length)html+='<div class="hue-sec" style="margin-top:16px">Sensors</div><div class="hgrid">'+ss.map(sensorTile).join("")+'</div>';
+  html+='<div class="hue-tip">Tap to turn on or off. Hold for brightness and color'+(ss.length?', or for a sensor\'s details':"")+'.</div>';
   el.innerHTML=html;el.scrollTop=keep;
 }
 function hueApply(kind,id,body){
@@ -227,26 +255,73 @@ function hueApply(kind,id,body){
 }
 function hueSendSoon(kind,id,body){clearTimeout(hueSendSoon._t);hueSendSoon._t=setTimeout(function(){hueApply(kind,id,body)},140)}
 /* tap = switch, hold = adjust */
+onHold($("hueList"),".htile",500,function(tile){
+  if(tile.getAttribute("data-ht")==="sensor")showSensor(tile.getAttribute("data-hid"));
+  else showHueControl(tile.getAttribute("data-ht"),tile.getAttribute("data-hid"));
+});
 (function(){
-  var t=null,fired=false,sx=0,sy=0;
-  $("hueList").addEventListener("pointerdown",function(e){
-    var tile=e.target.closest(".htile");if(!tile)return;
-    sx=e.clientX;sy=e.clientY;fired=false;clearTimeout(t);
-    t=setTimeout(function(){t=null;fired=true;showHueControl(tile.getAttribute("data-ht"),tile.getAttribute("data-hid"))},500);
-  });
-  $("hueList").addEventListener("pointermove",function(e){if(t&&(Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10)){clearTimeout(t);t=null}});
-  ["pointerup","pointercancel","pointerleave"].forEach(function(n){$("hueList").addEventListener(n,function(){clearTimeout(t);t=null})});
-  $("hueList").addEventListener("contextmenu",function(e){if(e.target.closest(".htile"))e.preventDefault()});
   $("hueList").addEventListener("click",function(e){
     if(e.target.closest("[data-hueset]")){showCardColor("hue");return}
     var tile=e.target.closest(".htile");if(!tile)return;
-    if(fired){fired=false;return}
+    var kind=tile.getAttribute("data-ht"),id=tile.getAttribute("data-hid");
+    if(kind==="sensor"){
+      var x=hueSensor(id);if(!x)return;
+      if(x.reachable===false){toast("That sensor is unreachable. Check its battery.");return}
+      if(x.kind==="motion")setSensor(id,!x.on);else showSensor(id);
+      return;
+    }
     if(tile.getAttribute("aria-disabled")==="true"){toast("That light is unreachable. Check that it's switched on at the wall.");return}
-    var kind=tile.getAttribute("data-ht"),id=tile.getAttribute("data-hid"),o=kind==="room"?hueRoom(id):hueBulb(id);
+    var o=kind==="room"?hueRoom(id):hueBulb(id);
     if(o)hueApply(kind,id,{on:!o.on});
   });
 })();
-$("hueAllOff").onclick=function(){hueTouch=Date.now();(hue.rooms||[]).forEach(function(r){r.on=false});(hue.bulbs||[]).forEach(function(b){b.on=false});renderHue();api.hueAllOff()};
+function switchBulbs(on,ids){
+  hueTouch=Date.now();
+  (hue.bulbs||[]).forEach(function(b){if(b.reachable!==false&&(!ids||ids.indexOf(b.id)>=0))b.on=on});
+  (hue.rooms||[]).forEach(function(r){refreshRoom(r)});
+  renderHue();
+}
+$("hueAllOff").onclick=function(){
+  var on=this.getAttribute("data-on")==="1",lit=(hue.bulbs||[]).filter(function(b){return b.on&&b.reachable!==false}).map(function(b){return b.id});
+  switchBulbs(on);
+  api.hueAll(on).then(function(r){
+    if(r&&r.error){toast(r.error);return}
+    if(on||!r||!r.undo)return;
+    toast("All lights are off",function(){
+      switchBulbs(true,lit);  // on screen right away; the bridge gets each light's brightness and color back
+      api.hueUndoOff().then(function(x){if(x&&x.error)toast(x.error);loadHue(true)}).catch(function(){toast("Lights unavailable");loadHue(true)});
+    });
+  }).catch(function(){toast("Lights unavailable")});
+};
+/* sensors: tap a motion sensor to turn it on or off, hold any sensor for its details */
+function setSensor(id,on){
+  var x=hueSensor(id);if(!x)return;
+  hueTouch=Date.now();x.on=on;if(!on)x.motion=false;renderHue();updateSensorSheet();
+  toast(on?x.name+" is on":x.name+" is off. Its motion automations won't run until it's back on.");
+  api.hueSensor(id,{on:on}).then(function(r){if(r&&r.error)toast(r.error)}).catch(function(){toast("Lights unavailable")});
+}
+function showSensor(id){
+  var x=hueSensor(id);if(!x)return;
+  var rows=[["Status",sensorStatus(x)]];
+  if(x.kind==="motion"&&x.temp_f!=null)rows.push(["Temperature",x.temp_f+"°"]);
+  if(x.kind==="motion"&&x.lux!=null)rows.push(["Light",(x.dark?"Dark":"Bright")+" ("+x.lux+" lux)"]);
+  rows.push(["Battery",x.battery!=null?x.battery+"%":"No battery"]);
+  openSheet('<h2>'+esc(x.name)+'</h2>'+
+    (x.kind==="motion"?'<div class="hc-top"><div class="seg" id="snOnOff"><button type="button" data-snon="1">On</button><button type="button" data-snon="0">Off</button></div></div>'+
+      '<div class="dr-note" style="margin:6px 0 12px">While it\'s off, the sensor\'s motion automations don\'t run.</div>':
+      '<div class="dr-note" style="margin:0 0 12px">Switches can\'t be turned off. Change what their buttons do in the Hue app.</div>')+
+    rows.map(function(r){return '<div class="row"><span class="k">'+r[0]+'</span><span>'+esc(r[1])+'</span></div>'}).join(""));
+  $("sheet").setAttribute("data-sn",id);updateSensorSheet();
+}
+function updateSensorSheet(){
+  var sh=$("sheet"),id=sh&&sh.getAttribute("data-sn");if(!id||$("modal").hidden)return;
+  var x=hueSensor(id);if(!x)return;
+  document.querySelectorAll("#snOnOff button").forEach(function(b){b.classList.toggle("on",(b.getAttribute("data-snon")==="1")===!!x.on)});
+}
+$("sheet").addEventListener("click",function(e){
+  var b=e.target.closest("[data-snon]");if(!b)return;
+  setSensor($("sheet").getAttribute("data-sn"),b.getAttribute("data-snon")==="1");
+});
 /* the adjust panel */
 function showHueControl(kind,id){
   var o=kind==="room"?hueRoom(id):hueBulb(id);if(!o)return;

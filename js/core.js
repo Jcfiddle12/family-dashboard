@@ -6,15 +6,8 @@ var params = new URLSearchParams(location.search);
 var DEMO = params.has("demo") || location.protocol === "file:";
 var TESTBED = params.has("testbed");
 var forceNight = false;
-var cfg = {
-  location:{name:"Austin, TX",lat:30.267,lon:-97.743},
-  people:[{name:"Alex",color:"#4f8cff"},{name:"Sam",color:"#e0569b"}],
-  calendars:[{name:"Family",color:"#2bb673",family:true,configured:true},{name:"Alex",color:"#4f8cff",person:"Alex",configured:true},{name:"Alex Work",color:"#8b6cf0",person:"Alex",configured:true},{name:"Sam",color:"#e0569b",person:"Sam",configured:true},{name:"Shared",color:"#1a9c9c",configured:true},{name:"US Holidays",color:"#e0913a",configured:true,quiet:true}],
-  flights:{radius_miles:10,refresh_seconds:15,source:"online"},
-  night_dim:{enabled:true,start:"22:30",end:"06:30"},
-  calendar_refresh_minutes:10,
-  filters:[{name:"Trips",color:"#4f8cff",emoji:"✈️"},{name:"Appointments",color:"#c2412d",emoji:"🏥"}]
-};
+// Filled in from the server (or js/demo.js) before anything is drawn
+var cfg = {location:{},people:[],calendars:[],filters:[],flights:{radius_miles:10,refresh_seconds:15},night_dim:{enabled:true,start:"22:30",end:"06:30"}};
 var view = "month";
 var anchor = startOfDay(new Date());
 var events = [];
@@ -30,6 +23,30 @@ var syncStatus = {cal:"", wx:"", fl:""};
 
 /* ---------- helpers ---------- */
 function $(id){return document.getElementById(id)}
+/* adds a script that isn't needed at startup, the first time it's wanted */
+var scripts={};
+function loadScript(src){
+  return scripts[src]||(scripts[src]=new Promise(function(done,fail){
+    var el=document.createElement("script");el.src=src;el.onload=done;
+    el.onerror=function(){delete scripts[src];fail(new Error())};
+    document.head.appendChild(el);
+  }));
+}
+/* press and hold: fn(el) runs after ms on an element matching sel inside root.
+   Moving a finger cancels it, and the tap that ends a hold doesn't count as a tap. */
+function onHold(root,sel,ms,fn,skip){
+  var t=null,sx=0,sy=0,fired=false;
+  function stop(){clearTimeout(t);t=null}
+  root.addEventListener("pointerdown",function(e){
+    var el=e.target.closest(sel);if(!el||(skip&&e.target.closest(skip)))return;
+    sx=e.clientX;sy=e.clientY;fired=false;stop();
+    t=setTimeout(function(){t=null;fired=true;fn(el)},ms);
+  });
+  root.addEventListener("pointermove",function(e){if(t&&(Math.abs(e.clientX-sx)>10||Math.abs(e.clientY-sy)>10))stop()});
+  ["pointerup","pointercancel","pointerleave"].forEach(function(n){root.addEventListener(n,stop)});
+  root.addEventListener("click",function(e){if(fired){fired=false;e.stopPropagation();e.preventDefault()}},true);
+  root.addEventListener("contextmenu",function(e){if(e.target.closest(sel))e.preventDefault()});
+}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
 function startOfDay(d){var x=new Date(d);x.setHours(0,0,0,0);return x}
 function addDays(d,n){var x=new Date(d);x.setDate(x.getDate()+n);return x}
@@ -43,9 +60,12 @@ var DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 var DOWL=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 function loadPref(k,d){try{var v=localStorage.getItem(k);return v==null?d:v}catch(e){return d}}
 function savePref(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function calHidden(e){return e.cals.every(function(c){return hidden.indexOf(c.name)>=0})}
+function passesFilters(e){return !activeFilters.length||e.filters.some(function(n){return activeFilters.indexOf(n)>=0})}
+function lookCount(){return inboxLog.filter(function(l){return NEEDS_LOOK.indexOf(l.status)>=0}).length}
 function loadHidden(){try{return JSON.parse(localStorage.getItem("fd_hidden")||"[]")}catch(e){return []}}
 function getJSON(url){return fetch(url,{cache:"no-store"}).then(function(r){if(!r.ok)return r.json().catch(function(){return {}}).then(function(j){throw new Error(j.error||("HTTP "+r.status))});return r.json()})}
-function setStatus(){var parts=[syncStatus.cal,syncStatus.wx,syncStatus.fl].filter(Boolean);$("status").textContent=parts.join("   ")}
+function setStatus(){var parts=[syncStatus.cal,syncStatus.wx,syncStatus.fl].filter(Boolean);$("status").innerHTML=parts.map(function(t){return "<span>"+esc(t)+"</span>"}).join("   ")}
 
 /* ---------- clock + night mode ---------- */
 function minutesOf(hhmm){var p=(hhmm||"0:0").split(":");return (+p[0])*60+(+p[1]||0)}
@@ -146,7 +166,7 @@ function renderWeather(w){
 /* ---------- flights ---------- */
 var flights=[];
 function loadFlights(){
-  (DEMO?Promise.resolve(demoFlights()):getJSON("/api/flights")).then(function(d){flights=d.flights||[];renderFlights(d);syncStatus.fl="";setStatus()})
+  api.flights().then(function(d){flights=d.flights||[];renderFlights(d);syncStatus.fl="";setStatus()})
    .catch(function(e){$("flList").innerHTML='<div class="empty">Flight data unavailable right now.</div>';$("flCount").textContent="";syncStatus.fl="Flights offline";setStatus()});
 }
 function renderFlights(d){

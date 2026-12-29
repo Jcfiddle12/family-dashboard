@@ -70,7 +70,6 @@ $("modal").onclick=function(e){
     saveBoard({note:{text:nv}}).then(function(){$("modal").hidden=true;toast(nv?"Note saved":"Note cleared",function(){saveBoard({note:{text:prevNote}})})});return}
   if(id==="noteClear"){$("noteIn").value="";return}
   if(id==="noteEdit2"){editNote();return}
-  if(id==="slSave"){addListItem();return}
   var cm=e.target.closest("[data-cdmode]");
   if(cm){document.querySelectorAll("#cdMode button").forEach(function(x){x.classList.toggle("on",x===cm)});var f=cm.getAttribute("data-cdmode")==="filter";$("cdDate").hidden=f;if($("cdFilter"))$("cdFilter").hidden=!f;return}
   var ce=e.target.closest("[data-cdemo]");
@@ -151,7 +150,6 @@ $("refreshBtn").onclick=function(){
   Promise.all([loadEvents(true),loadInbox()]).then(function(){toast("Up to date");b.disabled=false});
   loadWeather();loadFlights();
 };
-$("notice").onclick=function(e){if(e.target.id==="dismiss"){savePref("fd_dismissed",loadPref("fd_dismissed","")+","+e.target.dataset.id);renderNotice()}};
 ["pointerdown","keydown"].forEach(function(t){document.addEventListener(t,function(){lastTouch=Date.now();applyTheme()},true)});
 
 // After a few minutes untouched (Settings, Screen), go back to this month and tidy up
@@ -162,16 +160,16 @@ setInterval(function(){
     $("modal").hidden=true;setPainting(false);if(calMenuOpen){calMenuOpen=false;renderLegend()}
   }
   closeDrawer();$("toast").hidden=true;
-  ["unList","mlList","hueList","flList","slItems"].forEach(function(id){var el=$(id);if(el)el.scrollTop=0});
+  ["unList","mlList","hueList","flList"].forEach(function(id){var el=$(id);if(el)el.scrollTop=0});
   var wh=$("wxHours");if(wh)wh.scrollLeft=0;
   var t=startOfDay(new Date());
   if(view!=="month"||anchor.getMonth()!==t.getMonth()||anchor.getFullYear()!==t.getFullYear()){view="month";anchor=t;render();loadEvents()}
 },20000);
 
 // If the dashboard program stops answering, say so, and reload once it's back
-var downSince=0;
+var downSince=0,booted=false;
 setInterval(function(){
-  if(DEMO)return;
+  if(DEMO||!booted)return;
   fetch("/api/config",{cache:"no-store"}).then(function(r){
     if(!r.ok)throw 0;
     if(downSince){location.reload()}
@@ -185,6 +183,9 @@ var lastDay=ymd(new Date());
 setInterval(function(){var d=ymd(new Date());if(d!==lastDay){lastDay=d;anchor=startOfDay(new Date());loadEvents();loadWeather()}else render()},60000);
 
 function start(){
+  if(cfg.whats_new)setTimeout(showWhatsNew,600);
+  initBugReport();
+  setTimeout(loadHealth,3000);setInterval(loadHealth,30000);
   var ud=document.getElementById("updDot");if(ud){ud.hidden=!cfg.update_available;if(cfg.update_available){ud.title="Version "+cfg.update_available+" is ready"}}
   var lang=cfg.language;
   if(DEMO){try{lang=localStorage.getItem("fd_lang")||lang}catch(e){}}
@@ -205,5 +206,24 @@ function start(){
   if(TESTBED&&window.parent!==window)window.parent.postMessage({type:"ready"},"*");
 }
 window.__fd={cfg:function(){return cfg},touch:function(t){lastTouch=t}}; // used by tests
-if(DEMO)start();
-else api.config().then(function(c){if(c.setup_complete===false){location.replace("/setup");return}cfg=Object.assign(cfg,c);start()}).catch(function(){DEMO=true;start()});
+// Never falls back to the sample family: right after an update or restart the program needs a few
+// seconds to answer, and someone else's names and events would look like yours were gone.
+function boot(){
+  api.config().then(function(c){
+    if(c.setup_complete===false){location.replace("/setup");return}
+    cfg=Object.assign(cfg,c);booted=true;$("reconnect").hidden=true;start();
+  },function(){I18N.apply(loadPref("fd_lang","en"));$("reconnect").hidden=false;setTimeout(boot,3000)});
+}
+if(DEMO||TESTBED)loadScript("js/demo.js").then(DEMO?start:boot);else boot();
+
+
+/* ---------- what's new, once after each update ---------- */
+function showWhatsNew(){
+  if(typeof BUILD_NOTES==="undefined"||BUILD_NOTES.version!==cfg.version)return;
+  $("wnTitle").textContent="Updated to version "+cfg.version;
+  $("wnList").innerHTML=BUILD_NOTES.notes.split("\n").map(function(l){return l.trim()}).filter(Boolean).map(function(l){
+    return /^[-*\u2022]\s*/.test(l)?"<li>"+esc(l.replace(/^[-*\u2022]\s*/,""))+"</li>":"<p>"+esc(l)+"</p>";
+  }).join("");
+  $("whatsNew").hidden=false;
+  $("wnOk").onclick=function(){$("whatsNew").hidden=true;api.whatsNewSeen().catch(function(){})};
+}

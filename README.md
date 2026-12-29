@@ -9,7 +9,7 @@ Calendars from iCal links, a shared Family calendar, events by email, weather an
 | Branch | Channel | What it is |
 |---|---|---|
 | `live` | Live | The stable version. Recommended. |
-| `dev` | Dev | Test builds with the newest features. May have bugs. |
+| `dev` | Dev | Weekly test builds with the newest features. May have bugs. |
 
 Each branch has a `manifest.json` pointing at its newest zip. The dashboard checks its channel once a day (Settings, Updates and backups) and only ever installs the newest version on that channel. Every version stays in the [`builds`](builds) folder, named `Family-Dashboard-<version>.zip`, if you want an older one. What changed in each version is in [CHANGELOG.md](CHANGELOG.md), and the same notes show in Settings before you install an update.
 
@@ -26,7 +26,7 @@ Everything runs on the tablet itself. No computer, account or subscription neede
 
 ### 2. Download the dashboard
 
-On the tablet, open the [`builds`](builds) folder, tap the highest `Family-Dashboard-<version>.zip`, then tap the download button. It saves to Downloads.
+On the tablet, open the [stable builds folder](https://github.com/Jcfiddle12/family-dashboard/tree/live/builds), tap the highest `Family-Dashboard-<version>.zip`, then tap the download button. It saves to Downloads.
 
 ### 3. Install it with Termux
 

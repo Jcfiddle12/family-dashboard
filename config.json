@@ -9,22 +9,7 @@
     "lat": 30.267,
     "lon": -97.743
   },
-  "people": [
-    {
-      "name": "Alex",
-      "color": "#4f8cff",
-      "emails": [
-        "your.personal.email@gmail.com"
-      ]
-    },
-    {
-      "name": "Sam",
-      "color": "#e0569b",
-      "emails": [
-        "sams.email@gmail.com"
-      ]
-    }
-  ],
+  "people": [],
   "calendars": [
     {
       "name": "Family",
@@ -32,32 +17,10 @@
       "source": "dashboard"
     },
     {
-      "name": "Alex",
-      "color": "#4f8cff",
-      "ics": "",
-      "person": "Alex"
-    },
-    {
-      "name": "Alex Work",
-      "color": "#8b6cf0",
-      "ics": "",
-      "person": "Alex"
-    },
-    {
-      "name": "Sam",
-      "color": "#e0569b",
-      "ics": "",
-      "person": "Sam"
-    },
-    {
-      "name": "Shared",
-      "color": "#1a9c9c",
-      "ics": ""
-    },
-    {
       "name": "US Holidays",
       "color": "#e0913a",
-      "ics": "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics"
+      "ics": "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/public/basic.ics",
+      "quiet": true
     }
   ],
   "calendar_refresh_minutes": 3,
@@ -65,7 +28,7 @@
     "enabled": false,
     "imap_host": "imap.gmail.com",
     "imap_port": 993,
-    "username": "your.family.dashboard@gmail.com",
+    "username": "",
     "app_password": "",
     "folder": "INBOX",
     "allowed_senders": [],

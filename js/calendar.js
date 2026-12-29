@@ -21,11 +21,39 @@ function loadEvents(force){
 function eventsOn(day){
   var ds=startOfDay(day),de=addDays(ds,1);
   return events.filter(function(e){
-    if(e.cals.every(function(c){return hidden.indexOf(c.name)>=0}))return false;
-    if(activeFilters.length&&!e.filters.some(function(n){return activeFilters.indexOf(n)>=0}))return false;
+    if(calHidden(e)||!passesFilters(e))return false;
     if(e.allDay)return e.s<de&&e.e>ds;
     return (e.s<de&&e.e>ds)||(+e.s===+e.e&&e.s>=ds&&e.s<de);
   }).sort(function(a,b){return (a.quiet-b.quiet)||(b.allDay-a.allDay)||(a.s-b.s)});
+}
+/* overlap warnings: one person with two timed events at the same time. Each event keeps the ones it overlaps in .clash */
+var CLASH_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>';
+function sameEvent(a,b){return +a.s===+b.s&&((!!a.uid&&a.uid===b.uid)||(+a.e===+b.e&&normTitle(a.title)===normTitle(b.title)))}
+function findClashes(list){
+  var byPerson=Object.create(null);
+  list.forEach(function(e){
+    e.clash=[];
+    if(!e.allDay&&!e.quiet&&e.person&&e.person!=="Everyone"&&e.e>e.s)(byPerson[e.person]=byPerson[e.person]||[]).push(e);
+  });
+  Object.keys(byPerson).forEach(function(who){
+    var evs=byPerson[who].sort(function(a,b){return a.s-b.s});
+    evs.forEach(function(a,i){
+      for(var j=i+1;j<evs.length&&evs[j].s<a.e;j++)if(!sameEvent(a,evs[j])){a.clash.push(evs[j]);evs[j].clash.push(a)}
+    });
+  });
+}
+// what an event overlaps, not counting hidden calendars. With a day, only overlaps on that day.
+function clashes(ev,day){
+  if(cfg.overlap_warnings===false||calHidden(ev))return [];
+  var ds=day&&startOfDay(day),de=day&&addDays(ds,1);
+  return (ev.clash||[]).filter(function(o){return !calHidden(o)&&(!day||(Math.max(ev.s,o.s)<de&&Math.min(ev.e,o.e)>ds))});
+}
+function clashMark(ev,day){return clashes(ev,day).length?'<span class="clash" role="img" aria-label="Overlaps with another event">'+CLASH_ICON+'</span>':""}
+function clashRow(ev){
+  return clashes(ev).sort(function(a,b){return a.s-b.s}).map(function(o){
+    var day=sameDay(o.s,ev.s)?"":DOW[o.s.getDay()]+" "+(o.s.getMonth()+1)+"/"+o.s.getDate()+", ";
+    return '<div class="clash-row"><span class="clash">'+CLASH_ICON+'</span><span><span>Overlaps with</span> <b data-notr>'+esc(dispTitle(o))+'</b> <span class="t">'+day+fmtTime(o.s)+" to "+fmtTime(o.e)+'</span></span></div>';
+  }).join("");
 }
 function personColor(name){var p=(cfg.people||[]).filter(function(x){return x.name===name})[0];return p?p.color:null}
 function everyoneColor(){var f=familyCal();return f?f.color:"#2bb673"}
@@ -44,7 +72,7 @@ function renderLegend(){
     html+='<span class="sep" aria-hidden="true"></span><button class="chip flt'+(activeFilters.length?"":" on")+'" data-filter="">All</button>'+
       fl.map(function(f){var on=activeFilters.indexOf(f.name)>=0;
         return '<button class="chip flt'+(on?" on":"")+'" data-filter="'+esc(f.name)+'" aria-pressed="'+on+'" style="--fc:'+esc(f.color||"var(--accent)")+'">'+(f.color?'<i style="background:'+esc(f.color)+'"></i>':"")+(f.emoji?esc(f.emoji)+" ":"")+esc(f.name)+'</button>'}).join("");
-  }else if(!DEMO||true){
+  }else{
     html+='<a class="chip hint" href="setup.html">+ Add your own filters</a>';
   }
   $("legend").innerHTML=html;
@@ -98,7 +126,7 @@ function render(){
           var live=ev.s<=now&&ev.e>now,done=ev.e<=now&&+ev.e!==+ev.s||(+ev.e===+ev.s&&ev.s<now);
           var startTxt=sameDay(ev.s,d)?fmtTime(ev.s):"Before today";
           var endTxt=+ev.e>+ev.s?(sameDay(ev.e,d)?"to "+fmtTime(ev.e):"until "+DOW[ev.e.getDay()]+" "+fmtTime(ev.e)):"";
-          return '<button class="dv-ev'+(live?" now":"")+(done?" past":"")+(ev.quiet?" quiet":"")+'" style="--c:'+esc(ev.color)+'" data-ev="'+events.indexOf(ev)+'"><div class="dv-time"><b>'+dotsHTML(ev)+startTxt+'</b>'+(live?'<span>Happening now</span>':endTxt?'<span>'+endTxt+'</span>':"")+'</div><div><div class="dv-title">'+esc(dispTitle(ev))+(isNew(ev)?'<span class="badge">New</span>':"")+'</div>'+meta(ev)+'</div></button>';
+          return '<button class="dv-ev'+(live?" now":"")+(done?" past":"")+(ev.quiet?" quiet":"")+'" style="--c:'+esc(ev.color)+'" data-ev="'+events.indexOf(ev)+'"><div class="dv-time"><b>'+dotsHTML(ev)+startTxt+'</b>'+(live?'<span>Happening now</span>':endTxt?'<span>'+endTxt+'</span>':"")+'</div><div><div class="dv-title">'+esc(dispTitle(ev))+clashMark(ev,d)+(isNew(ev)?'<span class="badge">New</span>':"")+'</div>'+meta(ev)+'</div></button>';
         }).join("");
       }
       dh+='<button class="btn dv-add" data-dvadd="1">+ Add to '+DOWL[d.getDay()]+'</button>';
@@ -114,10 +142,7 @@ function render(){
       var ws=addDays(gs,w*7),we=addDays(ws,7);
       // multi-day all-day events (trips, vacations) become one bar across the week
       var spans=events.filter(function(e){
-        if(!e.allDay||e.quiet||Math.round((e.e-e.s)/864e5)<2||!(e.s<we&&e.e>ws))return false;
-        if(e.cals.every(function(c2){return hidden.indexOf(c2.name)>=0}))return false;
-        if(activeFilters.length&&!e.filters.some(function(n){return activeFilters.indexOf(n)>=0}))return false;
-        return true;
+        return e.allDay&&!e.quiet&&Math.round((e.e-e.s)/864e5)>=2&&e.s<we&&e.e>ws&&!calHidden(e)&&passesFilters(e);
       }).sort(function(a,b){return (a.s-b.s)||((b.e-b.s)-(a.e-a.s))});
       var lanes=[],placed=[];
       spans.forEach(function(e){
@@ -141,7 +166,7 @@ function render(){
         var room=Math.max(1,monthFit-used),shown,more=0;
         if(loud.length>room){shown=loud.slice(0,Math.max(1,room-1));more=loud.length-shown.length}
         else{shown=loud.concat(quiet.slice(0,room-loud.length))}
-        mh+='<button class="mcell'+(day.getMonth()!==first.getMonth()?" other":"")+(sameDay(day,today)?" today":"")+'" style="grid-row:'+(w+2)+';grid-column:'+(dc+1)+'" data-day="'+ymd(day)+'"><span class="mn">'+day.getDate()+'</span>'+
+        mh+='<button class="mcell'+(day.getMonth()!==first.getMonth()?" other":"")+(sameDay(day,today)?" today":"")+'" style="grid-row:'+(w+2)+';grid-column:'+(dc+1)+'" data-day="'+ymd(day)+'"><span class="mn">'+day.getDate()+(all.some(function(e){return clashes(e,day).length})?'<span class="clash" role="img" aria-label="Overlapping events">'+CLASH_ICON+'</span>':"")+'</span>'+
           (used?'<span class="lanes" style="height:'+(used*LANE-3)+'px"></span>':"")+
           shown.map(function(ev){return '<span class="mev'+(ev.quiet?" quiet":"")+'" style="--c:'+esc(ev.color)+'">'+dotsHTML(ev)+'<span>'+esc(dispTitle(ev))+'</span></span>'}).join("")+
           (more?'<span class="more">+'+more+' more</span>':"")+'</button>';
@@ -164,7 +189,7 @@ function showEvent(ev){
     when=DOWL[ev.s.getDay()]+", "+MONTHS[ev.s.getMonth()]+" "+ev.s.getDate()+", "+fmtTime(ev.s)+(+ev.e>+ev.s?" to "+fmtTime(ev.e):"");
   }
   openSheet('<h2 id="evTitle">'+esc(dispTitle(ev))+'</h2>'+
-    '<div class="row"><span class="k">When</span><span>'+esc(when)+'</span></div>'+
+    '<div class="row"><span class="k">When</span><span>'+esc(when)+'</span></div>'+clashRow(ev)+
     (ev.editable?'<div class="row"><span class="k">For</span><div class="picks" id="whoPick" data-id="'+esc(ev.id)+'">'+pickButtons(ev.person||"Everyone")+'</div></div>'
       :ev.person?'<div class="row"><span class="k">For</span><span>'+esc(ev.person)+'</span></div>':"")+
     '<div class="row"><span class="k">Calendar'+(ev.cals.length>1?"s":"")+'</span><span>'+ev.cals.map(function(c){return '<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:'+esc(c.color)+';margin-right:8px"></span>'+esc(c.name)}).join('<br>')+(ev.cals.length>1?'<br><span style="color:var(--muted);font-size:14px">On more than one calendar, shown once.</span>':"")+'</span></div>'+
@@ -175,7 +200,7 @@ function showEvent(ev){
 }
 function openSheet(html,footer,wide){
   closeFlightMap();
-  $("sheet").className="sheet"+(wide?" wide":"");$("sheet").removeAttribute("data-cardname");$("sheet").removeAttribute("data-hck");
+  $("sheet").className="sheet"+(wide?" wide":"");$("sheet").removeAttribute("data-cardname");$("sheet").removeAttribute("data-hck");$("sheet").removeAttribute("data-sn");$("sheet").removeAttribute("data-health");
   $("sheet").innerHTML=html+(footer||'<button class="btn close" id="closeSheet">Close</button>');$("modal").hidden=false;
 }
 function isNew(ev){return ev.source&&ev.source.type==="email"&&ev.added&&Date.now()-new Date(ev.added)<172800000}
@@ -250,7 +275,7 @@ function loadInbox(){
     if(looks.length)toast("An email needs a look. Tap Inbox.");
     else if(added.length)toast("New from email: "+cleanSubj(added[0].subject));
     if(added.length)loadEvents();
-    var n=inboxLog.filter(function(l){return NEEDS_LOOK.indexOf(l.status)>=0}).length;
+    var n=lookCount();
     $("inboxCount").textContent=n;$("inboxCount").hidden=!n;
     if(!$("drawer").hidden&&drawerTab==="look")renderDrawer();
     renderNotice();

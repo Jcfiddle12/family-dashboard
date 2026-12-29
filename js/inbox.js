@@ -10,7 +10,7 @@ function openDrawer(tab){drawerTab=tab||"look";$("drawer").hidden=false;$("scrim
 function closeDrawer(){$("drawer").hidden=true;$("scrim").hidden=true}
 function renderDrawer(){
   $("tabLook").setAttribute("aria-selected",drawerTab==="look");$("tabPeople").setAttribute("aria-selected",drawerTab==="people");$("tabHidden").setAttribute("aria-selected",drawerTab==="hidden");
-  var n=inboxLog.filter(function(l){return NEEDS_LOOK.indexOf(l.status)>=0}).length;
+  var n=lookCount();
   $("tabLook").textContent="Needs a look"+(n?" ("+n+")":"");
   $("drBody").innerHTML=drawerTab==="look"?lookHTML():drawerTab==="hidden"?hiddenHTML():peopleHTML();
 }

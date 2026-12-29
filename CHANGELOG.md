@@ -1,6 +1,45 @@
 # Patch notes
 
-Newest first. Live builds are on the `live` branch, Dev builds on the `dev` branch. Every zip is in the `builds` folder.
+Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
+
+## 1.4.2 (Live, Dec 28, 2026)
+- Overlap warnings: when one person has two events at the same time, both get a small warning mark, and tapping one shows what it overlaps with. All-day, quiet and Everyone events don't count. Turn it off in Settings, Screen.
+- Settings keeps everything you change. On the Home, People, Calendars, Filters, Email and Screen pages, Save changes used to say Saved without keeping what you had typed or switched. If something you changed there went missing, please set it once more. This fixes the report in issue 1 (settings gone after an update).
+- Export and import settings: everything you have set up in one file, to move to another device or keep a copy. In Settings, Updates and backups, and on the first page of setup on a new device. Keep the file private; it holds your calendar links and the email app password.
+- New font: the whole dashboard and Settings now use Figtree, a friendlier font that fits a little more of each event's name. It is part of the app, so it looks the same without internet and nothing is fetched from Google to draw the screen.
+- Undo after All off puts back exactly the lights that were on, at the same brightness and color.
+- Low battery: the health light says when a Hue sensor or switch is at 15% or less.
+- Hold the clock to see the version, the update channel, when it was installed and when it last checked for updates.
+- Settings, Updates and backups shows when the dashboard last checked for updates and what it found, and has a log of what it has been doing.
+- Updates copy exactly the files each build lists, so later builds can bring new folders.
+- The What's new popup now shows after every update, however it was installed: from Settings, overnight, or by hand from a zip. Each build carries its own patch notes. A brand-new tablet no longer gets it.
+- Right after an update or restart, the dashboard and Settings wait for the program to answer. They used to show a sample family instead, which looked like your own people and events were gone.
+- Your data is safer: a damaged file is replaced with your newest backup instead of starting empty, unzipping a new version over the app folder keeps your settings, and every update makes a backup first. The health light says when a backup was used.
+- Updates are tried out before they are installed. If a new version still won't stay running, the dashboard goes back to the version before by itself and doesn't install that one overnight again.
+- Three weeks of nightly backups are always kept. Failed overnight updates used to push them out.
+- Repeating events stay at the right time all year, including events from Outlook calendars and from forwarded invites, and in the Family calendar on your phones. Some were an hour off after a clock change.
+- Rules like "first weekday of the month" show on the right days, and one unreadable event no longer hides its whole calendar.
+- Email checks no longer stop when a mail server doesn't answer or a dropped file can't be read, and failed checks no longer fill the inbox history.
+- The screen opens right away when the internet is down.
+- Other websites open in the same browser can't read or change the dashboard.
+- Overnight and Downloads installs skip the retired 1.5 build.
+- The dashboard loads less when it opens: the sample family and the code for problem reports only load when they're needed.
+- The Settings gear matches the buttons next to it. It was dark blue and hard to see in night mode.
+
+## 1.4.1 (Dev, Dec 20, 2026)
+- Patch notes: when an update is waiting, Settings, Updates and backups shows what's new in it before you install.
+- After an update installs, the dashboard shows a What's new popup with the patch notes. Tap Got it! to close it; it only shows once.
+- A Dev build running with the channel set to Live no longer shows the update dot or switches back to Live on its own.
+- Code cleanup: shared helpers, one place for what only the tablet may open (the email test endpoint is now tablet-only), unused code and styles removed, clean default settings, shorter README.
+- Report a problem (Dev builds only): a bug button on the toolbar. Say what went wrong and the dashboard makes a QR code; scan it with your phone and a GitHub issue opens already filled in with the version and technical details. Names, links and email addresses are taken out first, and a copy stays on the tablet. Live builds don't show it.
+- Full screen widgets: tap the background of any side card (not a button or row) and it fills the screen; the clock and countdown go big and centered. Tap the X, tap outside it, or leave it for 2 minutes to go back. The weather card still opens the full forecast.
+- Lights: a Sensors section under Bulbs shows Hue motion sensors (motion, temperature, battery) and switches (last used, battery). Tap a motion sensor to turn it on or off, like in the Hue app; hold any sensor for details. Lights that aren't in a room now show too. When every light is off, the All off button becomes All on, which brings every light back at its last brightness and color.
+- Sample data no longer points at any real area.
+- With Install updates overnight on, the dashboard checks again when the 3 AM install window opens, so a build published around midnight installs the same night.
+- Health check light: an amber dot on the toolbar when something has stopped working for more than a minute (a calendar, email, weather, flights, the Hue Bridge or the update check). Tap it to see what, since when and what to try. It goes away by itself once things work again. Bug reports include what it shows.
+
+## 1.5 (retired)
+- Published briefly as the start of the Dev channel. Its changes are in 1.4.1.
 
 ## 1.4 (Live)
 - Updates now come from GitHub. The dashboard checks once a day and puts an orange dot on the Settings gear when a new version is out.
