@@ -3931,8 +3931,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self.send_json(restore_backup(body.get("name")))
                 if path == "/api/backups/export":
                     # someone using Settings from another computer gets the file there instead
-                    here = self.client_address[0] in LOOPBACK
-                    return self.send_json({"ok": True, "saved": export_to_downloads() if here else None})
+                    return self.send_json({"ok": True, "saved": export_to_downloads() if self.is_here() else None})
                 if path == "/api/backups/import":
                     data = body.get("data")
                     if body.get("name"):
