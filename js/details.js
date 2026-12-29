@@ -5,12 +5,10 @@ var flHome=null,flMap=null,flLayers=null,flOpenHex=null,leafletP=null;
 function loadLeaflet(){
   if(window.L)return Promise.resolve();
   if(leafletP)return leafletP;
-  leafletP=new Promise(function(res,rej){
-    var l=document.createElement("link");l.rel="stylesheet";l.href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";document.head.appendChild(l);
-    var sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
-    sc.onload=function(){window.L?res():rej()};sc.onerror=function(){leafletP=null;rej()};document.head.appendChild(sc);
-    setTimeout(function(){if(!window.L){leafletP=null;rej()}},12000);
-  });
+  leafletP=new Promise(function(res,rej){  // part of the app, only needed once a plane is opened
+    var l=document.createElement("link");l.rel="stylesheet";l.href="css/leaflet.css";l.onload=res;l.onerror=rej;document.head.appendChild(l);
+  }).then(function(){return loadScript("js/leaflet.js")});
+  leafletP.catch(function(){leafletP=null});  // tries again next time
   return leafletP;
 }
 function closeFlightMap(){if(flMap){try{flMap.remove()}catch(e){}flMap=null;flLayers=null}flOpenHex=null}
@@ -55,7 +53,8 @@ function showFlight(f){
   if(f.hex)api.aircraft(f.hex).then(function(r){
     var a=r.aircraft||{};if(!flOpenHex||flOpenHex!==f.hex)return;
     var bits=[];if(a.manufacturer)bits.push(esc(a.manufacturer)+" "+esc(a.type||""));if(a.registered_owner)bits.push("Operated by "+esc(a.registered_owner));
-    $("flPhoto").innerHTML=(a.url_photo_thumbnail?'<img src="'+esc(a.url_photo_thumbnail)+'" alt="Photo of this aircraft" onerror="this.remove()">':"")+'<div>'+bits.join("<br>")+(a.url_photo_thumbnail?'<br><small>Photo: airport-data.com</small>':"")+'</div>';
+    $("flPhoto").innerHTML=(a.url_photo_thumbnail?'<img src="'+esc(a.url_photo_thumbnail.replace(/^http:/i,"https:"))+'" alt="Photo of this aircraft">':"")+'<div>'+bits.join("<br>")+(a.url_photo_thumbnail?'<br><small>Photo: airport-data.com</small>':"")+'</div>';
+    var img=$("flPhoto").querySelector("img");if(img)img.onerror=function(){img.remove()};
   }).catch(function(){});
 }
 function flightProgress(f){
@@ -68,10 +67,16 @@ function drawFlightMap(f){
     if(!$("flMap")||flOpenHex!==(f.hex||null))return;
     var nm=$("noMap");if(nm)nm.remove();
     flMap=L.map("flMap",{zoomControl:false,attributionControl:true,tap:true});
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"&copy; OpenStreetMap contributors"}).addTo(flMap);
+    // OpenStreetMap asks to see which site uses its map; the other outside services aren't told
+    var tiles=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:"&copy; OpenStreetMap contributors",referrerPolicy:"strict-origin-when-cross-origin"}),map=flMap,got=false;
+    tiles.on("tileload",function(){got=true}).on("tileerror",function(){setTimeout(function(){if(!got&&flMap===map)noMap()},3000)}).addTo(flMap);
     flLayers=L.layerGroup().addTo(flMap);
     paintFlight(f,true);
-  }).catch(function(){var nm=$("noMap");if(nm)nm.textContent="The map needs an internet connection. Flight details are below."});
+  }).catch(noMap);
+}
+function noMap(){
+  var box=$("flMap");if(flMap){flMap.remove();flMap=null;flLayers=null}
+  if(box)box.innerHTML='<div class="nomap">The map needs an internet connection. Flight details are below.</div>';
 }
 function paintFlight(f,fit){
   if(!flMap||!flLayers)return;
@@ -83,7 +88,7 @@ function paintFlight(f,fit){
     if(done.length)L.polyline(done,{color:"#2563d9",weight:4,opacity:.9}).addTo(flLayers);
     L.polyline(todo,{color:"#2563d9",weight:3,opacity:.6,dashArray:"8 8"}).addTo(flLayers);
     [[f.from_lat,f.from_lon,f.from],[f.to_lat,f.to_lon,f.to]].forEach(function(a){
-      L.circleMarker([a[0],a[1]],{radius:6,color:"#fff",weight:2,fillColor:"#1d2127",fillOpacity:1}).bindTooltip(a[2]||"",{permanent:true,direction:"top",offset:[0,-6]}).addTo(flLayers);
+      L.circleMarker([a[0],a[1]],{radius:6,color:"#fff",weight:2,fillColor:"#1d2127",fillOpacity:1}).bindTooltip(esc(a[2]||""),{permanent:true,direction:"top",offset:[0,-6]}).addTo(flLayers);
       pts.push([a[0],a[1]]);
     });
   }
@@ -112,7 +117,7 @@ function showWeather(){
       '<div><b>UV index</b><span>'+(uv!=null?uv+(uv>=8?" (very high)":uv>=6?" (high)":uv>=3?" (moderate)":" (low)"):"--")+'</span></div>'+
       '<div><b>Sunrise</b><span>'+t(d.sunrise&&d.sunrise[0])+'</span></div>'+
       '<div><b>Sunset</b><span>'+t(d.sunset&&d.sunset[0])+'</span></div>'+
-      '<div><b>Rain today</b><span>'+(d.precipitation_probability_max[0]||0)+'%</span>'+(d.precipitation_sum?'<br><small style="color:var(--muted)">'+(+d.precipitation_sum[0]>=0.01?(+d.precipitation_sum[0]).toFixed(2)+' in expected':'No rain expected')+'</small>':"")+'</div>'+
+      '<div><b>Rain today</b><span>'+(+d.precipitation_probability_max[0]||0)+'%</span>'+(d.precipitation_sum?'<br><small style="color:var(--muted)">'+(+d.precipitation_sum[0]>=0.01?(+d.precipitation_sum[0]).toFixed(2)+' in expected':'No rain expected')+'</small>':"")+'</div>'+
     '</div>'+
     '<div class="wd-days">'+d.time.map(function(day,i){
       var dd=parseDay(day),hi=d.temperature_2m_max[i],lo=d.temperature_2m_min[i];
