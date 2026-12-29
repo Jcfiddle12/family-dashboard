@@ -9,10 +9,14 @@ Standard library only. Run:  python server.py
 Then open http://localhost:8765 (it opens automatically by default).
 """
 
+import contextlib
 import copy
+import functools
+import gzip
 import hashlib
 import hmac
 import http.client
+import io
 import json
 import math
 import os
@@ -26,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone, tzinfo
@@ -39,13 +44,26 @@ except ImportError:  # very old Python
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(HERE, "config.json")
 CONFIG_COPY = os.path.join(HERE, "config.backup.json")  # always the same as config.json, in case that one is lost
-APP_VERSION = "1.4.2"
+APP_VERSION = "1.4.3"
 BUILD_CHANNEL = "dev"  # "dev" or "live"; make_release.py sets it for the branch it builds
 USER_AGENT = "FamilyDashboard/%s (personal home display)" % APP_VERSION
 
 
+_config_lock = threading.RLock()  # held from reading config.json until the change to it is saved
+
+
 def load_config():
     return read_data(CONFIG_PATH)
+
+
+def changes_config(fn):
+    """For everything that loads the settings, changes them and saves them: one at a time, or one change
+    undoes the other. When data files are locked too, this lock comes first."""
+    @functools.wraps(fn)
+    def locked(*args, **kwargs):
+        with _config_lock:
+            return fn(*args, **kwargs)
+    return locked
 
 
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}\Z")
@@ -61,15 +79,37 @@ def read_json(path, default=None):
         return default
 
 
+def write_file(path, text):
+    """Writes through a temporary file, so a power cut never leaves half a file. Each write has a
+    temporary file of its own, so two at the same moment don't end up mixed together."""
+    tmp = "%s.%s.tmp" % (path, uuid.uuid4().hex[:8])
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())  # on the disk before it takes the old file's place
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_json(path, data, indent=1):
-    """Writes through a temporary file, so a power cut never leaves half a file."""
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=indent)
-        f.write("\n")
-        f.flush()
-        os.fsync(f.fileno())  # on the disk before it takes the old file's place
-    os.replace(tmp, path)
+    write_file(path, json.dumps(data, indent=indent) + "\n")
+
+
+def tidy_temp_files():
+    """A power cut in the middle of a write leaves its temporary file behind."""
+    for folder in (HERE, CACHE_DIR):
+        for name in os.listdir(folder) if os.path.isdir(folder) else ():
+            if re.search(r"\.[0-9a-f]{8}\.tmp$", name):
+                try:
+                    os.remove(os.path.join(folder, name))
+                except OSError:
+                    pass
 
 
 # What the family typed in. A damaged file is never treated as an empty one: the next save would
@@ -164,7 +204,7 @@ MAX_DOWNLOAD = 30_000_000  # bytes; a calendar or an update is far smaller
 def http_get(url, timeout=10, data=None, fresh=False):
     headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
     if fresh:
-        # ask calendar services and any caches in between for the newest copy
+        # ask for the newest copy, not one kept somewhere in between
         headers["Cache-Control"] = "no-cache"
         headers["Pragma"] = "no-cache"
     req = urllib.request.Request(url, data=data, headers=headers)
@@ -320,26 +360,25 @@ def parse_duration(value):
 
 
 def unfold_lines(text):
-    lines = []
-    for raw in text.splitlines():
-        if raw.startswith((" ", "\t")) and lines:
-            lines[-1] += raw[1:]
-        else:
-            lines.append(raw)
-    return lines
+    # not splitlines(), which also ends a line at rare characters that can be inside a title
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return re.sub(r"\n[ \t]", "", text).split("\n")  # a line that starts with a space goes on from the one before
 
 
 def split_prop(line):
     """'DTSTART;TZID=America/Chicago:20260101T090000' -> ('DTSTART', {'TZID': ...}, '2026...')"""
-    in_quote = False
-    for i, ch in enumerate(line):
-        if ch == '"':
-            in_quote = not in_quote
-        elif ch == ":" and not in_quote:
-            head, value = line[:i], line[i + 1:]
-            break
-    else:
+    i, quoted = line.find(":"), False
+    if '"' in line[:i]:
+        for i, ch in enumerate(line):
+            if ch == '"':
+                quoted = not quoted
+            elif ch == ":" and not quoted:
+                break
+        else:
+            i = -1
+    if i < 0:
         return None, {}, ""
+    head, value = line[:i], line[i + 1:]
     parts = head.split(";")
     params = {}
     for p in parts[1:]:
@@ -360,7 +399,7 @@ def parse_ics(text):
     depth = 0
     for line in unfold_lines(text):
         if line == "BEGIN:VEVENT":
-            current = {"exdates": []}
+            current = {"exdates": [], "rdates": []}
             depth = 0
             continue
         if current is None:
@@ -383,13 +422,13 @@ def parse_ics(text):
                 current[name] = parse_ics_datetime(value, params)
             except ValueError:
                 pass
-        elif name == "EXDATE":
+        elif name in ("EXDATE", "RDATE"):  # days a repeating event skips, and extra ones
             for v in value.split(","):
                 try:
-                    current["exdates"].append(parse_ics_datetime(v, params)[0])
+                    current[name.lower() + "s"].append(parse_ics_datetime(v.split("/")[0], params)[0])
                 except ValueError:
                     pass
-        elif name in ("SUMMARY", "LOCATION", "DESCRIPTION", "UID", "RRULE", "STATUS", "DURATION"):
+        elif name in ("SUMMARY", "LOCATION", "DESCRIPTION", "UID", "RRULE", "STATUS", "DURATION", "SEQUENCE", "CLASS"):
             current[name] = unescape(value) if name in ("SUMMARY", "LOCATION", "DESCRIPTION") else value
     return events
 
@@ -418,8 +457,9 @@ def _month_end(y, m):
     return date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
 
 
-def expand_rrule(start, rule, window_end):
-    """Yields occurrence starts (same type as start) from start through window_end."""
+def expand_rrule(start, rule, window_end, window_start=None):
+    """Yields occurrence starts (same type as start) from start through window_end. With window_start,
+    a date, most of the ones before it are left out without working them out one by one."""
     parts = {k.strip().upper(): v.strip().upper() for k, v in (p.split("=", 1) for p in rule.split(";") if "=" in p)}
 
     def numbers(name):
@@ -502,6 +542,11 @@ def expand_rrule(start, rule, window_end):
         return first, set().union(*(in_month(y, m) for m in months))
 
     produced, k = 0, 0
+    if window_start is not None and window_start > start_date and count is None:  # a count has to be counted from the start
+        months = (window_start.year - start_date.year) * 12 + window_start.month - start_date.month
+        steps = {"DAILY": (window_start - start_date).days, "WEEKLY": (window_start - start_date).days // 7,
+                 "MONTHLY": months, "YEARLY": window_start.year - start_date.year}[freq]
+        k = max(0, steps // interval - 1)
     window_end_date = window_end if not isinstance(window_end, datetime) else window_end.date()
     while True:
         first, dates = period(k)
@@ -530,11 +575,38 @@ def _key(v):
 
 
 _bad_events = set()
+MAX_RULE = 500  # characters
 
 
-def events_in_range(raw_events, range_start, range_end, cal_name, color):
-    """range_start/range_end are dates. Returns list of dicts for the page."""
+def _can_repeat(start, rule):
+    """Is this a repeat somebody could mean? A made-up one can take a minute and a half to work out. Contacts
+    apps write birthdays without a year as the year 1604, and those are quick because nothing is counted."""
+    rule = rule.upper()
+    return len(rule) <= MAX_RULE and (start.year >= 1900 or ("FREQ=YEARLY" in rule and "COUNT" not in rule))
+
+
+def _bad_event(cal_name, ev, why):
+    seen = (cal_name, ev.get("UID"))
+    if seen not in _bad_events:
+        _bad_events.add(seen)
+        _log("Calendar %s: %s" % (cal_name, why))
+
+
+def _private_uids(raw_events):
+    """The events a calendar marks private, by UID: one changed day of a repeating event doesn't always say so itself."""
+    return {ev.get("UID") or _no_uid(ev) for ev in raw_events if ev.get("CLASS", "").strip().upper() in ("PRIVATE", "CONFIDENTIAL")}
+
+
+def _no_uid(ev):
+    """Stands in for the UID of a private event without one. The page would use the title, and that has to stay out."""
+    return "private-" + hashlib.sha1(ev.get("SUMMARY", "").encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def events_in_range(raw_events, range_start, range_end, cal_name, color, busy=None):
+    """range_start/range_end are dates. Returns list of dicts for the page. With busy, that word is all
+    it gets of an event marked private."""
     out = []
+    private = _private_uids(raw_events)
     overrides = {(ev["UID"], _key(ev["RECURRENCE-ID"][0])) for ev in raw_events if "RECURRENCE-ID" in ev and "UID" in ev}
     win_start = datetime.combine(range_start, datetime.min.time()).astimezone()
     win_end = datetime.combine(range_end, datetime.min.time()).astimezone()
@@ -548,28 +620,47 @@ def events_in_range(raw_events, range_start, range_end, cal_name, color):
             length = parse_duration(ev["DURATION"])
         if length is None:
             length = timedelta(days=1) if all_day else timedelta(0)
+        if all_day:
+            length = max(length, timedelta(days=1))  # some programs end a one-day event on the day it starts
 
-        repeats = "RRULE" in ev
-        occurrences = expand_rrule(start, ev["RRULE"], range_end) if repeats and "RECURRENCE-ID" not in ev else [start]
+        repeats = "RRULE" in ev or bool(ev["rdates"])
+        occurrences = [start]
+        if repeats and "RECURRENCE-ID" not in ev:
+            if "RRULE" in ev and _can_repeat(start, ev["RRULE"]):
+                try:
+                    since = range_start - max(length, timedelta(0)) - timedelta(days=2)
+                except OverflowError:
+                    since = None
+                occurrences = expand_rrule(start, ev["RRULE"], range_end, since)
+            elif "RRULE" in ev:
+                _bad_event(cal_name, ev, "an event's repeats were left out, because they can't be right")
+            if ev["rdates"]:
+                occurrences = {_key(x): x for x in list(occurrences) + [x for x in ev["rdates"] if isinstance(x, datetime) != all_day]}.values()
         skip = {_key(x) for x in ev["exdates"]}
+        skip_days = set() if all_day else {x for x in ev["exdates"] if not isinstance(x, datetime)}
         for occ in occurrences:
-            k = _key(occ)
-            if k in skip or (repeats and (ev.get("UID"), k) in overrides):
-                continue
             end = occ + length
             if all_day:
                 if end <= range_start or occ >= range_end:
                     continue
-            else:
-                if (end < win_start or occ >= win_end) and not (not length and win_start <= occ < win_end):
-                    continue
+            elif (end < win_start or occ >= win_end) and not (not length and win_start <= occ < win_end):
+                continue
+            k = _key(occ)
+            if k in skip or (repeats and (ev.get("UID"), k) in overrides) or (skip_days and occ.date() in skip_days):
+                continue
+            if not all_day:
                 occ, end = occ.astimezone(), end.astimezone()
-            out.append({
+            one = {
                 "calendar": cal_name, "color": color, "title": ev.get("SUMMARY", "(No title)"), "allDay": bool(all_day),
                 "start": occ.isoformat(), "end": end.isoformat(),
                 "location": ev.get("LOCATION", ""), "description": ev.get("DESCRIPTION", ""), "uid": ev.get("UID", ""),
                 "recurring": repeats,
-            })
+            }
+            if private and (ev.get("UID") or _no_uid(ev)) in private:
+                one["uid"] = ev.get("UID") or _no_uid(ev)
+                if busy:
+                    one.update(title=busy, location="", description="", private=True)
+            out.append(one)
 
     for ev in raw_events:
         if ev.get("STATUS", "").upper() == "CANCELLED" or "DTSTART" not in ev:
@@ -577,18 +668,16 @@ def events_in_range(raw_events, range_start, range_end, cal_name, color):
         try:
             add(ev)
         except Exception as e:  # one event nobody can read shouldn't hide the rest of the calendar
-            seen = (cal_name, ev.get("UID"))
-            if seen not in _bad_events:
-                _bad_events.add(seen)
-                _log("Calendar %s: skipped an event that can't be read (%s)" % (cal_name, e))
+            _bad_event(cal_name, ev, "skipped an event that can't be read (%s)" % e)
     return out
 
 
-_ics_cache = {}
+_ics_cache = {}  # link: (when it was last fetched, its events, what went wrong since, how to ask for changes only)
 _ics_lock = threading.Lock()
 
 
 CACHE_DIR = os.path.join(HERE, "cache")
+MAX_FEED = 50_000_000  # bytes, after unpacking
 _ics_refreshing = set()
 
 
@@ -601,31 +690,84 @@ def clean_link(link):
     return re.sub(r"^\s*[A-Za-z]+://", lambda m: m.group().strip().lower(), str(link or "").strip())
 
 
-def _download_ics(src):
+def _download_ics(src, known=None):
+    """Returns (text, what to send next time), or None when the calendar hasn't changed since known."""
     src = clean_link(src)
-    if src.startswith(("http://", "https://", "webcal://")):
-        return http_get(src.replace("webcal://", "https://", 1), timeout=20, fresh=True).decode("utf-8", "replace")
-    path = src if os.path.isabs(src) else os.path.join(HERE, src)
-    with open(path, "r", encoding="utf-8") as f:
-        return f.read()
+    if not re.match(r"(https?|webcal)://", src):
+        with open(src if os.path.isabs(src) else os.path.join(HERE, src), "r", encoding="utf-8") as f:
+            return f.read(), {}
+    # ask calendar services and any caches in between for the newest copy
+    headers = {"User-Agent": USER_AGENT, "Accept": "*/*", "Accept-Encoding": "gzip", "Cache-Control": "no-cache", "Pragma": "no-cache"}
+    for name, value in (("If-None-Match", "etag"), ("If-Modified-Since", "modified")):
+        if (known or {}).get(value):
+            headers[name] = known[value]
+    try:
+        with urllib.request.urlopen(urllib.request.Request(src.replace("webcal://", "https://", 1), headers=headers), timeout=20) as r:
+            data, answer = r.read(MAX_FEED + 1), r.headers
+    except urllib.error.HTTPError as e:
+        if e.code == 304 and known:
+            return None
+        raise
+    if (answer.get("Content-Encoding") or "").strip().lower() == "gzip":
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as z:
+            data = z.read(MAX_FEED + 1)
+    if len(data) > MAX_FEED:
+        raise ValueError("This calendar is too large.")
+    return data.decode("utf-8", "replace"), {"etag": answer.get("ETag"), "modified": answer.get("Last-Modified")}
 
 
-def _refresh_ics(src):
-    """Download one calendar, keep it in memory and save a copy on disk. Returns (time, parsed) or raises."""
-    text = _download_ics(src)
-    parsed = parse_ics(text)
-    entry = (time.time(), parsed, None)
+def _check_ics(text):
+    """An error page or half a calendar must not replace a good copy. An empty calendar is fine."""
+    if not text.strip():
+        raise ValueError("The calendar service sent an empty answer.")
+    if "BEGIN:VCALENDAR" not in text:
+        raise ValueError("The link opened a web page, not a calendar.")
+    if "END:VCALENDAR" not in text:
+        raise ValueError("Only part of the calendar arrived.")
+
+
+def _ics_hash(text):
+    """The same for two copies with the same events. Google writes the time of the download on every event."""
+    return hashlib.sha1(re.sub(r"(?m)^DTSTAMP[^\r\n]*[\r\n]*", "", text).encode("utf-8", "replace")).hexdigest()
+
+
+def _refresh_ics(src, force=False):
+    """Download one calendar, keep it in memory and save a copy on disk. Raises, and keeps what was there,
+    when it can't. With force the whole calendar is downloaded even if the service says nothing changed."""
+    old, path = _cached_ics(src), _cache_path(src)
+    got = _download_ics(src, old[3] if old and not force else None)
+    if got:
+        text, state = got
+        _check_ics(text)
+        state["hash"] = _ics_hash(text)
+        if not old or old[3].get("hash") != state["hash"]:
+            entry = (time.time(), parse_ics(text), None, state)
+            with _ics_lock:
+                _ics_cache[src] = entry
+            try:
+                os.makedirs(CACHE_DIR, exist_ok=True)
+                write_file(path, text)
+            except OSError:
+                pass
+            return entry
+    else:
+        state = old[3]
+    entry = (time.time(), old[1], None, state)  # nothing new in it
     with _ics_lock:
         _ics_cache[src] = entry
     try:
-        os.makedirs(CACHE_DIR, exist_ok=True)
-        p = _cache_path(src)
-        with open(p + ".tmp", "w", encoding="utf-8") as f:
-            f.write(text)
-        os.replace(p + ".tmp", p)
+        os.utime(path)
     except OSError:
         pass
     return entry
+
+
+def _refresh_failed(src, e):
+    """Keeps showing the copy there is, and remembers why it couldn't be refreshed."""
+    with _ics_lock:
+        old = _ics_cache.get(src)
+        if old:
+            _ics_cache[src] = (old[0], old[1], str(e) or type(e).__name__, old[3])
 
 
 def _refresh_in_background(src):
@@ -638,10 +780,7 @@ def _refresh_in_background(src):
         try:
             _refresh_ics(src)
         except Exception as e:
-            with _ics_lock:
-                old = _ics_cache.get(src)
-                if old:
-                    _ics_cache[src] = (old[0], old[1], str(e))
+            _refresh_failed(src, e)
         finally:
             with _ics_lock:
                 _ics_refreshing.discard(src)
@@ -655,16 +794,22 @@ def _cached_ics(src):
     if hit:
         return hit
     p = _cache_path(src)
-    if os.path.exists(p):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                entry = (os.path.getmtime(p), parse_ics(f.read()), None)
-            with _ics_lock:
-                _ics_cache.setdefault(src, entry)
-            return entry
-        except Exception:
-            return None
-    return None
+    try:
+        with open(p, "r", encoding="utf-8", newline="") as f:
+            text = f.read()
+        _check_ics(text)
+        entry = (os.path.getmtime(p), parse_ics(text), None, {"hash": _ics_hash(text)})
+    except Exception:  # there is none, or it can't be used
+        return None
+    with _ics_lock:
+        return _ics_cache.setdefault(src, entry)
+
+
+def busy_word(cfg):
+    """What a private event is called on the screen, or None when Settings shows them as they are."""
+    if cfg.get("private_busy", True) is False:
+        return None
+    return "Ocupado" if cfg.get("language") == "es" else "Busy"
 
 
 def get_calendar_events(cfg, range_start, range_end, force=False):
@@ -675,7 +820,7 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
     except (TypeError, ValueError):
         minutes = 3
     refresh = max(1, min(3, minutes)) * 60
-    results, errors, stale = [], [], []
+    results, errors, stale, busy = [], [], [], busy_word(cfg)
     links = []
     for cal in cfg.get("calendars", []):
         if cal.get("source") != "dashboard" and (cal.get("ics") or "").strip():
@@ -686,9 +831,10 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
     if need_now:
         def grab(src):
             try:
-                _refresh_ics(src)
+                _refresh_ics(src, force)
             except Exception as e:
-                failed[src] = without_secrets(e, cfg)
+                failed[src] = without_secrets(str(e) or type(e).__name__, cfg)
+                _refresh_failed(src, e)
         with ThreadPoolExecutor(max_workers=min(6, len(need_now))) as ex:
             list(ex.map(grab, need_now))
     problems = set()
@@ -711,15 +857,15 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
                 health_set("calendar:" + name, 'Calendar "%s" can\'t load' % name, failed[src])
             continue
         age = time.time() - cached[0]
-        if age > refresh and not force:
+        if (age > refresh or age < 0) and not force:  # below zero: the clock was ahead when it was saved
             _refresh_in_background(src)
         if failed.get(src) or cached[2] or age > max(refresh * 4, 900):
-            stale.append({"name": name, "saved": datetime.fromtimestamp(cached[0]).astimezone().isoformat(timespec="minutes")})
+            stale.append({"name": name, "saved": datetime.fromtimestamp(min(cached[0], time.time())).astimezone().isoformat(timespec="minutes")})
         if failed.get(src) or cached[2]:
             problems.add("calendar:" + name)
             health_set("calendar:" + name, 'Calendar "%s" can\'t refresh' % name, failed.get(src) or without_secrets(cached[2], cfg))
         try:
-            found = events_in_range(cached[1], range_start, range_end, name, color)
+            found = events_in_range(cached[1], range_start, range_end, name, color, busy)
             if cal.get("person"):
                 for f in found:
                     f["person"] = cal["person"]
@@ -860,11 +1006,14 @@ HEALTH_HINTS = {
     "calendar": "Check that its link still works in Settings, Calendars. The last saved copy keeps showing meanwhile.",
     "email": "Check the dashboard's email address and app password in Settings, Email.",
     "email-net": "Usually the internet. It tries again every few minutes.",
+    "email-cert": "Often the date or time on this device is wrong, or the Wi-Fi has a sign-in page. No password is sent and no email is read until it's right.",
+    "email-save": "This device's storage may be full. The email stays unread and is tried again every few minutes.",
     "hue": "Check that the Hue Bridge is plugged in and on the same Wi-Fi. A fixed address for it in your router helps.",
     "hue-auth": "Connect it again in Settings, Lights.",
     "battery": "Replace its battery soon.",
     "flights": "The free flight feeds are down or busy. It tries again by itself.",
     "updates": "Usually the internet. It tries again by itself.",
+    "zones": "Events from other time zones can show at the wrong hour. Run the installer again on this device, then restart it.",
     "data": "The file was damaged or replaced. Changes made after that backup may be missing. Older backups are in Settings, Updates and backups.",
     "data-lost": "There was no backup to use, so it starts empty. The damaged file is kept next to it on the device.",
     "rollback": "The new version didn't start properly. It won't install overnight again, but the next version will.",
@@ -874,6 +1023,8 @@ HEALTH_HINTS = {
 def plain_error(e):
     """Turns a technical error into a few plain words for the health list."""
     t = str(e or "")
+    if "CERTIFICATE_VERIFY" in t:
+        return "Its security certificate couldn't be verified."
     m = re.search(r"HTTP Error (\d{3})|\b(40[134]|5\d\d)\b", t)
     code = m and (m.group(1) or m.group(2))
     if code == "404":
@@ -883,6 +1034,8 @@ def plain_error(e):
     if code and code.startswith("5"):
         return "The service is having trouble (%s)." % code
     low = t.lower()
+    if "no space left" in low:
+        return "This device's storage is full."
     if "timed out" in low or "timeout" in low:
         return "It took too long to answer."
     if "name or service not known" in low or "getaddrinfo" in low or "nodename" in low or "temporary failure in name resolution" in low:
@@ -945,8 +1098,18 @@ def check_bridge():
     health_set("hue")
 
 
+def check_zones():
+    """Without the list of the world's time zones, an event in another zone shows at that zone's hour."""
+    try:
+        ZoneInfo("America/New_York")
+        health_set("zones")
+    except Exception:  # also when ZoneInfo itself is missing
+        health_set("zones", "Time zone data is missing")
+
+
 def health_worker():
     """Checks the Hue Bridge every two minutes, even when the Lights card isn't showing."""
+    check_zones()
     while True:
         try:
             check_bridge()
@@ -956,10 +1119,14 @@ def health_worker():
 
 
 def _log(msg):
+    """Never raises: a log that can't be written, like on a full disk, must not stop what the dashboard was doing."""
     line = "%s %s" % (datetime.now().strftime("%Y-%m-%d %H:%M:%S"), msg)
-    print(line, flush=True)
     LOG_LINES.append(line)
     del LOG_LINES[:-200]
+    try:
+        print(line, flush=True)
+    except Exception:
+        pass
 
 
 def without_secrets(text, cfg):
@@ -1086,13 +1253,18 @@ def get_flights(cfg):
 import email
 import email.message
 import email.policy
+import html
 import imaplib
-import uuid
+import ssl
 from email.utils import parseaddr
 
 FAMILY_PATH = os.path.join(HERE, "family_calendar.json")
 DROP_DIR = os.path.join(HERE, "inbox_drop")
 _family_lock = threading.Lock()
+
+
+class NotSaved(OSError):
+    """The Family calendar can't be read or saved right now, so nothing was changed. An email is tried again later."""
 
 
 def _load_family():
@@ -1103,7 +1275,21 @@ def _load_family():
 
 
 def _save_family(data):
+    for e in data["inbox_log"]:
+        e.pop("raw", None)  # older versions kept the whole email here, and nothing read it
     write_json(FAMILY_PATH, data, indent=2)
+
+
+def change_family(change):
+    """Lets change(data) change the Family calendar and saves it in one go: all of it, or nothing."""
+    with _family_lock:
+        try:
+            data = _load_family()
+            out = change(data)
+            _save_family(data)
+        except OSError as e:
+            raise NotSaved(str(e))
+        return out
 
 
 def _iso(v):
@@ -1123,7 +1309,7 @@ def _zone_name(tz):
     return "UTC" if tz is timezone.utc else getattr(tz, "key", None)
 
 
-def add_family_event(title, start, end, all_day, location="", description="", source=None, rrule=None, person="Everyone", zone=None):
+def make_family_event(title, start, end, all_day, location="", description="", source=None, rrule=None, person="Everyone", zone=None, exdates=None):
     ev = {
         "id": uuid.uuid4().hex[:12],
         "person": person or "Everyone",
@@ -1139,10 +1325,14 @@ def add_family_event(title, start, end, all_day, location="", description="", so
         ev["rrule"] = rrule
         if zone:
             ev["zone"] = zone
-    with _family_lock:
-        data = _load_family()
-        data["events"].append(ev)
-        _save_family(data)
+    if exdates:
+        ev["exdates"] = [_iso(x) for x in exdates]  # the days a repeating event skips
+    return ev
+
+
+def add_family_event(*args, **details):
+    ev = make_family_event(*args, **details)
+    change_family(lambda data: data["events"].append(ev))
     return ev
 
 
@@ -1166,38 +1356,32 @@ def delete_family_event(event_id):
         return len(data["events"]) < before
 
 
-NEEDS_LOOK = ("review", "no-date")
+NEEDS_LOOK = ("review", "no-date", "unverified")
+LOG_KEEP = {"unverified": 10, "look": 30, "other": 40}  # so that made-up emails can't push the real ones out
 
 
-def log_inbox(sender, subject, result, added_ids=None, person=None, status="info", reason=None, raw=None, preview=""):
-    """status: review (added, but who it's for was guessed), no-date, done, info.
-    Emails from senders who aren't allowed are logged as info only and never kept."""
-    with _family_lock:
-        data = _load_family()
-        entry = {
-            "id": uuid.uuid4().hex[:8], "time": datetime.now().astimezone().isoformat(),
-            "from": sender, "subject": subject, "result": result, "added": added_ids or [],
-            "person": person, "status": status, "reason": reason,
-            "preview": re.sub(r"\s+", " ", preview or "").strip()[:400],
-        }
-        if raw:
-            entry["raw"] = raw[:200_000]
-        data["inbox_log"].insert(0, entry)
-        # keep the 30 newest items that need a look, plus the 40 newest others
-        keep, looks, others = [], 0, 0
-        for e in data["inbox_log"]:
-            if e.get("status") in NEEDS_LOOK:
-                looks += 1
-                if looks <= 30:
-                    keep.append(e)
-            else:
-                others += 1
-                if others <= 40:
-                    e.pop("raw", None)
-                    keep.append(e)
-        data["inbox_log"] = keep
-        _save_family(data)
-        return entry
+def _add_to_log(data, sender, subject, result, added_ids=None, person=None, status="info", reason=None, preview=""):
+    """status: review (added, but who it's for was guessed), no-date, unverified (it may not be from who it
+    says), done, info. Emails from senders who aren't allowed are logged as info only and never kept."""
+    entry = {
+        "id": uuid.uuid4().hex[:8], "time": datetime.now().astimezone().isoformat(),
+        "from": sender, "subject": subject, "result": result, "added": added_ids or [],
+        "person": person, "status": status, "reason": reason,
+        "preview": re.sub(r"\s+", " ", (preview or "")[:4000]).strip()[:400],
+    }
+    keep, seen = [], {}
+    for e in [entry] + data["inbox_log"]:
+        kind = e.get("status")
+        kind = kind if kind in LOG_KEEP else "look" if kind in NEEDS_LOOK else "other"
+        seen[kind] = seen.get(kind, 0) + 1
+        if seen[kind] <= LOG_KEEP[kind]:
+            keep.append(e)
+    data["inbox_log"] = keep
+    return entry
+
+
+def log_inbox(sender, subject, result, **details):
+    return change_family(lambda data: _add_to_log(data, sender, subject, result, **details))
 
 
 def get_inbox_item(item_id):
@@ -1211,7 +1395,6 @@ def close_inbox_item(item_id, note=None, person=None):
         for e in data["inbox_log"]:
             if e["id"] == item_id:
                 e["status"] = "done"
-                e.pop("raw", None)
                 if note:
                     e["result"] = note
                 if person:
@@ -1226,6 +1409,20 @@ def public_inbox(log):
     return [{k: v for k, v in e.items() if k != "raw"} for e in log]
 
 
+def _family_raw(e):
+    """A stored event in the form a calendar link gives. Raises if its dates can't be read."""
+    s, en = _from_iso(e["start"]), _from_iso(e["end"])
+    r = {"UID": e["id"], "SUMMARY": e["title"], "LOCATION": e.get("location", ""),
+         "DESCRIPTION": e.get("description", ""), "exdates": [_from_iso(x) for x in e.get("exdates") or []], "rdates": [],
+         "DTSTART": (s, e["allDay"]), "DTEND": (en, e["allDay"])}
+    if e.get("rrule"):
+        r["RRULE"] = e["rrule"]
+        if not e["allDay"]:  # saved with one moment's offset; repeats need the zone it belongs to
+            tz = _get_tz(e.get("zone")) or LOCAL
+            r["DTSTART"], r["DTEND"] = (s.astimezone(tz), False), (en.astimezone(tz), False)
+    return r
+
+
 def family_events_in_range(range_start, range_end, name, color):
     with _family_lock:
         stored = _load_family()["events"]
@@ -1233,18 +1430,9 @@ def family_events_in_range(range_start, range_end, name, color):
     raw = []
     for e in stored:
         try:
-            s, en = _from_iso(e["start"]), _from_iso(e["end"])
-        except (KeyError, ValueError):
+            raw.append(_family_raw(e))
+        except (KeyError, ValueError, TypeError, OverflowError):
             continue
-        r = {"UID": e["id"], "SUMMARY": e["title"], "LOCATION": e.get("location", ""),
-             "DESCRIPTION": e.get("description", ""), "exdates": [],
-             "DTSTART": (s, e["allDay"]), "DTEND": (en, e["allDay"])}
-        if e.get("rrule"):
-            r["RRULE"] = e["rrule"]
-            if not e["allDay"]:  # saved with one moment's offset; repeats need the zone it belongs to
-                tz = _get_tz(e.get("zone")) or LOCAL
-                r["DTSTART"], r["DTEND"] = (s.astimezone(tz), False), (en.astimezone(tz), False)
-        raw.append(r)
     out = events_in_range(raw, range_start, range_end, name, color)
     for o in out:
         src = by_id.get(o["uid"], {})
@@ -1307,7 +1495,7 @@ def family_ics():
         return None
 
     def fmt(v, all_day, tz):
-        d = _from_iso(v)
+        d = _from_iso(v) if isinstance(v, str) else v
         if all_day:
             return ";VALUE=DATE:" + d.strftime("%Y%m%d")
         if tz:
@@ -1318,12 +1506,15 @@ def family_ics():
     for e in stored:
         try:
             tz = zone_of(e)
-            events.append((e, fmt(e["start"], e["allDay"], tz), fmt(e["end"], e["allDay"], tz)))
-        except (KeyError, ValueError):
+            first, skipped = _family_raw(e)["DTSTART"][0], _family_raw(e)["exdates"]
+            if not e["allDay"]:  # a day on its own means the occurrence on that day
+                skipped = [x if isinstance(x, datetime) else datetime.combine(x, first.timetz()) for x in skipped]
+            events.append((e, fmt(e["start"], e["allDay"], tz), fmt(e["end"], e["allDay"], tz), [fmt(x, e["allDay"], tz) for x in skipped]))
+        except (KeyError, ValueError, TypeError, OverflowError):
             continue
     for name, (tz, years) in sorted(zones.items()):
-        lines += _ics_timezone(name, tz, min(years), datetime.now().year + 5)
-    for e, start, end in events:
+        lines += _ics_timezone(name, tz, max(min(years), 1970), datetime.now().year + 5)
+    for e, start, end, skipped in events:
         lines += ["BEGIN:VEVENT", f"UID:{e['id']}@family-dashboard", f"DTSTAMP:{now}",
                   "DTSTART" + start, "DTEND" + end,
                   "SUMMARY:" + esc_ics(e["title"])]
@@ -1333,6 +1524,7 @@ def family_ics():
             lines.append("DESCRIPTION:" + esc_ics(e["description"]))
         if e.get("rrule"):
             lines.append("RRULE:" + e["rrule"])
+            lines += ["EXDATE" + x for x in skipped]
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
@@ -1345,6 +1537,7 @@ MONTH_NUM = {m: i + 1 for i, m in enumerate(
 MONTH_RE = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 WEEKDAY_RE = r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thur?s?|fri|sat|sun)"
 WEEKDAY_NUM = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+REPLY_RE = re.compile(r"^(?:On|El)\b.{6,300}\b(?:wrote|escribi\u00f3)\s*:$", re.I)  # "On Sun, Dec 27, 2026 at 8:02 PM Ana wrote:"
 HEADER_RE = re.compile(r"^\s*\*?(from|sent|to|cc|bcc|date|subject|reply-to)\*?\s*:", re.I)
 
 
@@ -1368,6 +1561,10 @@ def strip_forward_headers(body):
                 re.match(r"^begin forwarded message:?$", l.strip(), re.I):
             i += 1
             continue
+        wrote = next((n for n in (1, 2, 3) if l[:3] in ("On ", "El ") and REPLY_RE.match(" ".join(x.strip() for x in lines[i:i + n]))), 0)
+        if wrote:  # when the last email was sent, not when something happens; it can be split over lines
+            i += wrote
+            continue
         if HEADER_RE.match(l):
             j = i
             block = []
@@ -1380,8 +1577,10 @@ def strip_forward_headers(body):
                     m = re.match(r"^\s*\*?subject\*?\s*:\s*(.+)$", b, re.I)
                     if m:
                         fwd_subject = m.group(1).strip()
-                i = j
-                continue
+            else:
+                out += lines[i:j]
+            i = j
+            continue
         out.append(l)
         i += 1
     return "\n".join(out), fwd_subject
@@ -1399,63 +1598,97 @@ def _infer_year(m, d, now, year=None):
     return cand
 
 
+DASH = "[-\u2010-\u2015\u2212]"
+TO = r"\s*(?:" + DASH + r"|to|through|thru|until|till)\s*"
+YEAR = r"(?:,?\s+((?:19|20)\d\d)\b)?"
+NOT_TIME = r"(?!\d|:\d|\s*[ap]\.?m\b)"  # the number before "pm" is not a day
+MONTH_DAY_RE = re.compile(r"\b" + MONTH_RE + r"\.?\s+(\d{1,2})" + NOT_TIME + r"(?:st|nd|rd|th)?(?:" + TO + "(?:" + MONTH_RE + r"\.?\s+)?(\d{1,2})" + NOT_TIME + r"(?:st|nd|rd|th)?\b)?" + YEAR, re.I)
+TIME_NEXT_RE = re.compile(TO + r"\d{1,2}(?::\d\d)?\s*[ap]\.?m\b", re.I)
+DAY_BEFORE_RE = re.compile(r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?$", re.I)
+DAY_MONTH_RE = re.compile(r"\b(\d{1,2})(st|nd|rd|th)?\s+(of\s+)?" + MONTH_RE + r"\b" + YEAR, re.I)
+SLASH = r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?(?![\d/])"
+SLASH_RE = re.compile(SLASH + "(?:" + TO + SLASH + ")?")
+FRACTION_RE = re.compile(r"[\s-]*(?:price|off|cups?|hours?|hrs?|days?|miles?|mi|sizes?|dozen|inch(?:es)?|lbs?|pounds?|tsp|tbsp|teaspoons?|tablespoons?|gallons?|way|time|teaspoon|of)\b", re.I)
+NEAR_DAY_RE = re.compile(r"\b(?:(today|tonight|tomorrow)|(?:(this|next)\s+)?" + WEEKDAY_RE + r")\b", re.I)
+
+
 def find_dates(text, now):
     """Returns list of (start_index, end_index, first_date, last_date) in text order."""
     found = []
-    t = text
+
+    def add(m, first, last=None):
+        found.append((m.start(), m.end(), first, last if last and 0 < (last - first).days <= 31 else first))
+
+    def number(m, group):
+        return int(m.group(group)) if m.group(group) else None
+
     # Month D(-D)(, YYYY)
-    for m in re.finditer(MONTH_RE + r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*(?:-|–|to|through|thru)\s*(?:" + MONTH_RE + r"\.?\s+)?(\d{1,2})(?:st|nd|rd|th)?)?(?:,?\s+(\d{4}))?\b", t, re.I):
+    for m in MONTH_DAY_RE.finditer(text):
+        if TIME_NEXT_RE.match(text, m.end(2)) and DAY_BEFORE_RE.search(text[max(0, m.start() - 9):m.start()]):
+            continue  # "14 January 6-8 pm"
         try:
-            mon = MONTH_NUM[m.group(1)[:3].lower()]
-            d1 = _infer_year(mon, int(m.group(2)), now, m.group(5))
-            d2 = d1
-            if m.group(4):
-                mon2 = MONTH_NUM[m.group(3)[:3].lower()] if m.group(3) else mon
-                d2 = date(d1.year + (1 if mon2 < mon else 0), mon2, int(m.group(4)))
-                if d2 < d1 or (d2 - d1).days > 31:
-                    d2 = d1
-            found.append((m.start(), m.end(), d1, d2))
+            mon, mon2 = (MONTH_NUM[m.group(g)[:3].lower()] if m.group(g) else None for g in (1, 3))
+            over = bool(mon2) and mon2 < mon  # December 30 to January 3: a year given is the last day's
+            first = _infer_year(mon, int(m.group(2)), now, number(m, 5) and number(m, 5) - over)
+            add(m, first, date(first.year + over, mon2 or mon, int(m.group(4))) if m.group(4) else None)
         except ValueError:
             pass
+    taken = {i for f in found for i in range(f[0], f[1])}
     # D Month (YYYY)
-    for m in re.finditer(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?" + MONTH_RE + r"\b(?:,?\s+(\d{4}))?", t, re.I):
+    for m in DAY_MONTH_RE.finditer(text):
+        month, after = m.group(4), text[m.end():m.end() + 12]
+        if m.start(4) in taken:  # "Room 3, Jan 14" has only one day in it
+            continue
+        if month == "may" and not (m.group(2) or m.group(3) or m.group(5)) and not re.match(r"\s*(?:$|[\n.,;:)!?]|at\b|from\b|@)", after):
+            continue  # "up to 4 may attend"
         try:
-            d1 = _infer_year(MONTH_NUM[m.group(2)[:3].lower()], int(m.group(1)), now, m.group(3))
-            found.append((m.start(), m.end(), d1, d1))
+            add(m, _infer_year(MONTH_NUM[month[:3].lower()], int(m.group(1)), now, m.group(5)))
         except ValueError:
             pass
     # ISO YYYY-MM-DD
-    for m in re.finditer(r"\b(\d{4})-(\d{2})-(\d{2})\b", t):
+    for m in re.finditer(r"\b(\d{4})-(\d{2})-(\d{2})\b", text):
         try:
-            d1 = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            found.append((m.start(), m.end(), d1, d1))
+            add(m, date(int(m.group(1)), int(m.group(2)), int(m.group(3))))
         except ValueError:
             pass
-    # M/D(/YY)
-    for m in re.finditer(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?(?![\d/])", t):
+    # M/D(/YY), also as a range. Day first only when one of them can't be anything else, like 28/01/2027
+    slashes = list(SLASH_RE.finditer(text))
+    day_first = any(number(m, g) > 12 and number(m, g + 1) <= 12 and m.group(g + 2) for m in slashes for g in (1, 4) if m.group(g))
+    for m in slashes:
+        def day(g):
+            a, b = number(m, g), number(m, g + 1)
+            if day_first and m.group(g + 2):
+                a, b = b, a
+            return _infer_year(a, b, now, m.group(g + 2))
+        if not m.group(3) and not m.group(6) and FRACTION_RE.match(text, m.end()):
+            continue  # "kids eat 1/2 price"
         try:
-            d1 = _infer_year(int(m.group(1)), int(m.group(2)), now, m.group(3))
-            found.append((m.start(), m.end(), d1, d1))
+            first = day(1)
+            last = day(4) if m.group(4) else None
+            if last and last < first and not m.group(6):  # 12/30-1/3
+                last = date(last.year + 1, last.month, last.day)
+            add(m, first, last)
         except ValueError:
             pass
     if not found:
         today = now.date()
-        for m in re.finditer(r"\b(today|tonight|tomorrow)\b", t, re.I):
-            w = m.group(1).lower()
-            d1 = today + timedelta(days=1 if w == "tomorrow" else 0)
-            found.append((m.start(), m.end(), d1, d1))
-        for m in re.finditer(r"\b(this|next)?\s*" + WEEKDAY_RE + r"\b", t, re.I):
-            wd = WEEKDAY_NUM[m.group(2)[:3].lower()]
-            ahead = (wd - today.weekday()) % 7
-            if m.group(1) and m.group(1).lower() == "next" and ahead == 0:
-                ahead = 7
-            d1 = today + timedelta(days=ahead)
-            found.append((m.start(2), m.end(), d1, d1))
+        for m in NEAR_DAY_RE.finditer(text):
+            if m.group(1):
+                add(m, today + timedelta(days=m.group(1).lower() == "tomorrow"))
+                continue
+            weekday = WEEKDAY_NUM[m.group(3)[:3].lower()]
+            if (m.group(2) or "").lower() == "next":  # the one in next week, counting weeks from Monday
+                add(m, today + timedelta(days=7 - today.weekday() + weekday))
+            else:
+                add(m, today + timedelta(days=(weekday - today.weekday()) % 7))
     found.sort(key=lambda f: f[0])
     return found
 
 
-TIME_ONE = r"(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?"
+US_ZONES = {"E": "America/New_York", "C": "America/Chicago", "M": "America/Denver", "P": "America/Los_Angeles"}
+ZONE_ONE = r"(?:\s?\(?((?-i:[ECMP][SD]?T\b|(?:Eastern|Central|Mountain|Pacific)(?: Standard| Daylight)? [Tt]ime\b))\)?)?"  # capitals only: "et" and "pt" are also words
+TIME_ONE = r"(\d{1,2})(?::(\d{2}))?\s?(a\.?m\b\.?|p\.?m\b\.?)?" + ZONE_ONE
+TIME_RANGE_RE = re.compile(r"(?<![\d/:])" + TIME_ONE + TO + TIME_ONE + r"(?![\d/:])", re.I)
 
 
 def _to_minutes(h, m, ap, default_pm=None):
@@ -1475,41 +1708,86 @@ def _to_minutes(h, m, ap, default_pm=None):
 
 
 def find_time(text):
-    """Returns (start_minutes, end_minutes or None) or None."""
-    t = re.sub(r"\bnoon\b", "12:00 pm", text, flags=re.I)
+    """Returns (start_minutes, end_minutes or None, time zone or None) or None. An end after midnight is
+    more than a day's worth of minutes."""
+    t = re.sub(r"\s+", " ", text)
+    t = re.sub(r"\bnoon\b", "12:00 pm", t, flags=re.I)
     t = re.sub(r"\bmidnight\b", "12:00 am", t, flags=re.I)
-    rng = re.search(r"(?<![\d/:])" + TIME_ONE + r"\s*(?:-|–|to|until|till)\s*" + TIME_ONE + r"(?![\d/])", t, re.I)
-    if rng and (rng.group(3) or rng.group(6) or rng.group(2) or rng.group(5)):
-        ap1, ap2 = rng.group(3), rng.group(6)
+
+    def zone(*found):
+        return next((US_ZONES[z[0].upper()] for z in found if z), None)
+
+    for m in TIME_RANGE_RE.finditer(t):
+        h1, m1, ap1, z1, h2, m2, ap2, z2 = m.groups()
+        if not (ap1 or ap2 or m1 or m2):
+            continue  # "grades 3-5" is not a time
+        clock24 = not ap1 and not ap2 and int(h1) > 12
         if not ap1 and ap2:
             # "6-8 pm" -> both pm, "11-1 pm" -> 11 am to 1 pm
             ap1 = ap2
-            if int(rng.group(1)) > int(rng.group(4)) and int(rng.group(1)) != 12:
+            if int(h1) > int(h2) and int(h1) != 12:
                 ap1 = "am" if ap2.lower().startswith("p") else "pm"
-        s = _to_minutes(rng.group(1), rng.group(2), ap1, default_pm=None if ap1 else int(rng.group(1)) <= 7)
-        e = _to_minutes(rng.group(4), rng.group(5), ap2, default_pm=None if ap2 else int(rng.group(4)) <= 8)
+        s = _to_minutes(h1, m1, ap1, default_pm=None if ap1 else int(h1) <= 7)
+        e = _to_minutes(h2, m2, ap2, default_pm=None if ap2 or clock24 else int(h2) <= 8)
         if s is not None and e is not None:
-            return s, e if e > s else None
-    m = re.search(r"(?<![\d/:])(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])", t, re.I)
+            if e < s and e + 1440 - s <= 720:  # 9 PM to 1 AM
+                e += 1440
+            return s, e if e > s else None, zone(z2, z1)
+    m = re.search(r"(?<![\d/:])(\d{1,2})(?::(\d{2}))?\s?(a\.?m\b\.?|p\.?m\b\.?)" + ZONE_ONE, t, re.I)
     if m:
         s = _to_minutes(m.group(1), m.group(2), m.group(3))
         if s is not None:
-            return s, None
-    m = re.search(r"(?<![\d/:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", t)
+            return s, None, zone(m.group(4))
+    m = re.search(r"(?<![\d/:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])" + ZONE_ONE, t, re.I)
     if m:
         h = int(m.group(1))
-        return _to_minutes(h, m.group(2), None, default_pm=(1 <= h <= 7)), None
-    m = re.search(r"\b(?:at|@)\s*(\d{1,2})\b(?!\s*(?:/|\d|%|st|nd|rd|th))", t, re.I)
+        return _to_minutes(h, m.group(2), None, default_pm=(1 <= h <= 7)), None, zone(m.group(3))
+    m = re.search(r"(?:\bat|@)\s?(\d{1,2})\b(?!\s?(?:/|\d|%|st|nd|rd|th))" + ZONE_ONE, t, re.I)
     if m and 1 <= int(m.group(1)) <= 12:
         h = int(m.group(1))
-        return _to_minutes(h, 0, None, default_pm=(h <= 7)), None
+        return _to_minutes(h, 0, None, default_pm=(h <= 7)), None, zone(m.group(2))
     return None
+
+
+# where a sentence ends, but not at the dot of "6 p.m. on Jan. 22"
+SENTENCE_END_RE = re.compile(r"\n|(?<![ap]\.m)(?<!\bdr)(?<!\bst)(?<!\bmr)(?<!\bms)(?<!mrs)(?<!sept)" + "".join("(?<!\\b%s)" % m for m in MONTH_NUM) + r"[.!?](?=\s)", re.I)
+DUE_RE = re.compile(r"\b(?:due(?! to\b)|deadline|rsvp|r\.s\.v\.p|no later than|expires?)\b|\b(?:by|before)\W*(?:" + WEEKDAY_RE + r"\W*)?$", re.I)
+
+
+def pick_date(source, now):
+    """The day an event is on, out of all the days in a text: (first day, last day, the time or None, is it only
+    a deadline), or None. The first one, unless that is when something is due and another one isn't."""
+    dates = find_dates(source, now)
+    if not dates:
+        return None
+    ends = [m.end() for m in SENTENCE_END_RE.finditer(source)]
+    choices = []
+    for n, (i, j, first, last) in enumerate(dates[:50]):
+        before, after = dates[n - 1][1] if n else 0, dates[n + 1][0] if n + 1 < len(dates) else len(source)
+        begins, stops = max([e for e in ends if e <= i] or [0]), min([e for e in ends if e > j] or [len(source)])
+        said = source[max(before, begins, i - 80):i]
+        then = source[j:min(after, stops, j + 40)]
+        if after < stops:  # "party January 9, money due January 5": that belongs to the next one
+            then = re.sub(r"\b(?:due|deadline|rsvp)\W*(?:is|by|on|for)?\W*$", "", then, flags=re.I)
+        due = bool(DUE_RE.search(said) or re.search(r"\b(?:due(?! to\b)|deadline)\b", then, re.I))
+        choices.append((due, i, j, first, last, before, after, begins, stops))
+    due, i, j, first, last, before, after, begins, stops = min(choices, key=lambda c: c[0])
+    text = list(source)  # without the dates, so that "January 14 - 6:30 pm" isn't a time from 14 to 6:30
+    for a, b, _, _ in dates:
+        text[a:b] = "|" * (b - a)
+    text = "".join(text)
+    # the time in the same sentence, or else right after it, right before it, or anywhere close
+    for a, b in ((max(begins, before, i - 200), min(stops, after, j + 200)), (j, min(after, j + 140)), (max(before, i - 60), i), (max(0, i - 60), j + 140)):
+        tm = find_time(text[a:b])
+        if tm:
+            break
+    return first, last, tm, due
 
 
 def parse_event_text(subject, body, now=None):
     """Heuristic parser. Returns a list of event dicts (0 or 1)."""
     now = now or datetime.now().astimezone()
-    text, fwd_subject = strip_forward_headers(body)
+    text, fwd_subject = strip_forward_headers(tidy_text(body or ""))
     title = clean_subject(fwd_subject or subject)
 
     labels = {}
@@ -1520,46 +1798,43 @@ def parse_event_text(subject, body, now=None):
             group = ("where" if key in ("where", "location", "venue", "address", "place") else
                      "what" if key in ("what", "event", "event name", "title") else "when")
             labels.setdefault(group, []).append(m.group(2).strip())
-    when_text = " ".join(labels.get("when", []))
+    when_text = " ".join(labels.get("when", []))[:2000]
     if labels.get("what"):
         title = labels["what"][0]
 
-    for source in (when_text, title + " " + (subject or ""), text):
-        if not source:
-            continue
-        dates = find_dates(source, now)
-        if not dates:
-            continue
-        start_i, end_i, d1, d2 = dates[0]
-        tm = find_time(when_text) if when_text else None
-        if tm is None:
-            window = source[max(0, start_i - 60): end_i + 140]
-            tm = find_time(window)
-        location = labels["where"][0] if labels.get("where") else ""
-        if not location:
-            lm = re.search(r"\b(?:location|venue|address)\s*:\s*(.+)", text, re.I)
-            location = lm.group(1).strip() if lm else ""
-        desc = re.sub(r"\n{3,}", "\n\n", text).strip()[:1500]
-        if tm is None or d2 != d1:
-            return [{"title": title, "allDay": True, "start": d1, "end": d2 + timedelta(days=1),
-                     "location": location, "description": desc}]
-        s_min, e_min = tm
-        start = datetime.combine(d1, (datetime.min + timedelta(minutes=s_min)).time()).astimezone()
-        end = (datetime.combine(d1, (datetime.min + timedelta(minutes=e_min)).time()).astimezone()
-               if e_min is not None else start + timedelta(hours=1))
-        return [{"title": title, "allDay": False, "start": start, "end": end,
+    picked = [pick_date(source, now) for source in (when_text, title + " " + (subject or ""), text) if source]
+    picked = [p for p in picked if p]
+    if not picked:
+        return []
+    d1, d2, tm, _ = min(picked, key=lambda p: p[3])  # the first one that isn't only a deadline
+    tm = (find_time(when_text) if when_text else None) or tm
+    location = labels["where"][0] if labels.get("where") else ""
+    if not location:
+        lm = re.search(r"\b(?:location|venue|address)\s*:\s*(.+)", text, re.I)
+        location = lm.group(1).strip() if lm else ""
+    desc = re.sub(r"\n{3,}", "\n\n", text).strip()[:1500]
+    if tm is None or d2 != d1:
+        return [{"title": title, "allDay": True, "start": d1, "end": d2 + timedelta(days=1),
                  "location": location, "description": desc}]
-    return []
+    s_min, e_min, zone = tm
+    zone = _get_tz(zone)
+
+    def at(minutes):
+        t = datetime.combine(d1, datetime.min.time()) + timedelta(minutes=minutes)
+        return (t.replace(tzinfo=zone) if zone else t).astimezone()
+    start = at(s_min)
+    return [{"title": title, "allDay": False, "start": start, "end": at(e_min) if e_min is not None else start + timedelta(hours=1),
+             "location": location, "description": desc}]
 
 
-def parse_with_claude(subject, body, cfg_inbox, now):
+def parse_with_claude(subject, body, cfg_inbox, now, zone=None):
     """Optional: asks Claude to read the email. Needs an Anthropic API key in config."""
     key = cfg_inbox.get("anthropic_api_key", "").strip()
     if not key:
         return None
     prompt = (
         "Read this forwarded email and pull out any calendar events in it. "
-        f"Today is {now.strftime('%A, %B %d, %Y')} and the local time zone is US Central. "
+        f"Today is {now.strftime('%A, %B %d, %Y')} and the local time zone is {zone or now.tzname()}. "
         "Reply with JSON only, in this shape: "
         '{"events":[{"title":"short title","date":"YYYY-MM-DD","end_date":"YYYY-MM-DD or null",'
         '"start_time":"HH:MM 24h or null","end_time":"HH:MM 24h or null","location":"or empty","notes":"one line or empty"}]}. '
@@ -1587,6 +1862,8 @@ def parse_with_claude(subject, body, cfg_inbox, now):
                 if e.get("end_time"):
                     eh, em = map(int, e["end_time"].split(":"))
                     end = datetime.combine(d2, datetime.min.time().replace(hour=eh, minute=em)).astimezone()
+                    if end <= start:  # 9 PM to 1 AM
+                        end = datetime.combine(d1 + timedelta(days=1), datetime.min.time().replace(hour=eh, minute=em)).astimezone()
                 else:
                     end = start + timedelta(hours=1)
                 out.append({"title": e.get("title") or clean_subject(subject), "allDay": False, "start": start,
@@ -1595,35 +1872,177 @@ def parse_with_claude(subject, body, cfg_inbox, now):
                 out.append({"title": e.get("title") or clean_subject(subject), "allDay": True, "start": d1,
                             "end": d2 + timedelta(days=1), "location": e.get("location", ""),
                             "description": e.get("notes", "")})
-        except (KeyError, ValueError, TypeError):
+        except (KeyError, ValueError, TypeError, OverflowError):
             continue
     return out
 
 
-def events_from_ics_text(ics_text, now):
-    out = []
-    for ev in parse_ics(ics_text):
-        if "DTSTART" not in ev or ev.get("STATUS", "").upper() == "CANCELLED":
+# ---- emailed invites ----
+# An event from an invite keeps the invite's own ID ("invite"), its version ("sequence") and, when it is one
+# changed day of a repeating event, the day it stands in for ("invite_day").
+MAX_INVITES = 200  # events from one email; a team's season can come as one file
+
+
+def invite_details(ev):
+    """What make_family_event needs, from one event in a calendar file."""
+    start, all_day = ev["DTSTART"]
+    if "DTEND" in ev and isinstance(ev["DTEND"][0], datetime) == isinstance(start, datetime):
+        end = ev["DTEND"][0]
+    elif "DURATION" in ev and parse_duration(ev["DURATION"]):
+        end = start + parse_duration(ev["DURATION"])
+    else:
+        end = start + (timedelta(days=1) if all_day else timedelta(hours=1))
+    return {"title": ev.get("SUMMARY", "Untitled"), "all_day": all_day,
+            "start": start if all_day else start.astimezone(), "end": end if all_day else end.astimezone(),
+            "location": ev.get("LOCATION", ""), "description": ev.get("DESCRIPTION", ""), "exdates": ev["exdates"][:400],
+            "rrule": ev["RRULE"] if "RRULE" in ev and _can_repeat(start, ev["RRULE"]) else None, "zone": None if all_day else _zone_name(start.tzinfo)}
+
+
+def _same_day_key(v):
+    """One way to write a day or a moment, whatever its time zone."""
+    return v.astimezone(timezone.utc).isoformat() if isinstance(v, datetime) else v.isoformat()
+
+
+def _happens(e, when):
+    """Is when, a date or a moment, one of the stored event's days?"""
+    try:
+        raw = _family_raw(e)
+        first = raw["DTSTART"][0]
+        if isinstance(first, datetime) != isinstance(when, datetime):
+            return False
+        day = when.astimezone(first.tzinfo).date() if isinstance(when, datetime) else when
+        repeats = "RRULE" in raw and _can_repeat(first, raw["RRULE"])
+        days = expand_rrule(first, raw["RRULE"], day, day - timedelta(days=2)) if repeats else [first]
+        return _key(when) in [_key(x) for x in days] and _key(when) not in [_key(x) for x in raw["exdates"]]
+    except (KeyError, ValueError, TypeError, OverflowError):
+        return False
+
+
+def _invite_method(text):
+    m = re.search(r"(?mi)^METHOD:\s*([A-Z]+)", text)
+    return m.group(1).upper() if m else ""
+
+
+ANSWERS = ("REPLY", "REFRESH", "COUNTER", "DECLINECOUNTER")
+
+
+def invite_parts(texts):
+    """The events in an email's calendar parts, as [(cancelled, day it changes or None, event)], whole events
+    first. Google sends each invite twice in one email. An answer to an invite ("Sam accepted") gives none."""
+    found = {}
+    for text in dict.fromkeys(t.replace("\r\n", "\n").strip() for t in texts):
+        method = _invite_method(text)
+        if method in ANSWERS:
             continue
-        start, all_day = ev["DTSTART"]
-        if "DTEND" in ev and isinstance(ev["DTEND"][0], datetime) == isinstance(start, datetime):
-            end = ev["DTEND"][0]
-        elif "DURATION" in ev and parse_duration(ev["DURATION"]):
-            end = start + parse_duration(ev["DURATION"])
+        for ev in parse_ics(text)[:MAX_INVITES]:
+            day = ev["RECURRENCE-ID"][0] if "RECURRENCE-ID" in ev else None
+            cancelled = method == "CANCEL" or ev.get("STATUS", "").strip().upper() == "CANCELLED"
+            found[(ev.get("UID") or len(found), day and _same_day_key(day))] = (cancelled, day, ev)
+    return sorted(found.values(), key=lambda f: f[1] is not None)
+
+
+def apply_invites(data, parts, person, tagged, source):
+    """Adds, changes or removes Family events the way an emailed invite says. A change or a cancellation finds
+    its event by the invite's ID; only events that came from an email are ever touched.
+    Returns what happened: {"added": [ids], "updated": [titles], "removed": [titles], "moved": [(id, old start, new start)], "old": bool, "unread": bool}"""
+    done = {"added": [], "updated": [], "removed": [], "moved": [], "old": False, "unread": False}
+    whole = set()  # the invites this email has all of
+
+    def kept(uid):
+        return [e for e in data["events"] if uid and e.get("invite") == uid and (e.get("source") or {}).get("type") == "email"]
+
+    def pick(uid, day):
+        return next((e for e in kept(uid) if e.get("invite_day") == day), None)
+
+    def older(version, e):
+        return e is not None and version is not None and version < e.get("sequence", 0)
+
+    def label(e):
+        when = _from_iso(e["start"])
+        when = when.astimezone() if isinstance(when, datetime) else when
+        return '"%s" (%s %d)' % (e["title"], when.strftime("%b"), when.day)
+
+    def remove(e, day=None):
+        done["removed"].append(label(dict(e, start=_iso(day)) if day else e))
+        if not day:
+            data["events"].remove(e)
+
+    def skip_day(e, day):
+        if _same_day_key(day) not in [_same_day_key(_from_iso(x)) for x in e.get("exdates", [])]:
+            e.setdefault("exdates", []).append(_iso(day))
+
+    def put(e, ev, uid, version, day):
+        """Writes the event's details into the stored event e, or into a new one."""
+        new = make_family_event(source=source, person=person, **invite_details(ev))
+        if uid:
+            new.update(invite=uid, sequence=version or 0)
+        if day:
+            new["invite_day"] = _same_day_key(day)
+            for k in ("rrule", "zone", "exdates"):
+                new.pop(k, None)
+        if e is None:
+            data["events"].append(new)
+            done["added"].append(new["id"])
+            return new
+        if version is None or version <= e.get("sequence", 0):  # the same version again: days cancelled since then stay cancelled
+            for x in e.get("exdates", []):
+                skip_day(new, _from_iso(x))
+        new.update(id=e["id"], added=e.get("added", new["added"]), sequence=max(version or 0, e.get("sequence", 0)))
+        if not tagged:
+            new["person"] = e.get("person") or person
+        if new["start"] != e["start"]:
+            done["moved"].append((e["id"], e["start"], new["start"]))
+        for k in ("rrule", "zone", "exdates"):
+            e.pop(k, None)
+        e.update(new)
+        done["updated"].append(e["title"])
+        return e
+
+    for cancelled, day, ev in parts:
+        uid, version = ev.get("UID"), ev.get("SEQUENCE", "").strip()
+        version = int(version) if re.fullmatch(r"\d{1,9}", version) else None
+        series = pick(uid, None)
+        if not cancelled and "DTSTART" not in ev:
+            done["unread"] = True
+        elif day is None:
+            if older(version, series):
+                done["old"] = True
+            elif cancelled:
+                for e in kept(uid):
+                    remove(e)
+            else:
+                newer = series is not None and version is not None and version > series.get("sequence", 0)
+                here = [_same_day_key(d) for _, d, other in parts if d and other.get("UID") == uid]
+                whole.add(uid)
+                series = put(series, ev, uid, version, None)
+                for e in [e for e in kept(uid) if e.get("invite_day")]:  # days that were changed earlier
+                    if newer and e["invite_day"] not in here and not _happens(series, _from_iso(e["invite_day"])):
+                        remove(e)  # the event as a whole was moved since then, and isn't on that day any more
+                    else:
+                        skip_day(series, _from_iso(e["invite_day"]))
         else:
-            end = start + (timedelta(days=1) if all_day else timedelta(hours=1))
-        out.append({"title": ev.get("SUMMARY", "Untitled"), "allDay": all_day,
-                    "start": start if all_day else start.astimezone(), "end": end if all_day else end.astimezone(),
-                    "location": ev.get("LOCATION", ""), "description": ev.get("DESCRIPTION", ""),
-                    "rrule": ev.get("RRULE"), "zone": None if all_day else _zone_name(start.tzinfo)})
-    return out
+            one = pick(uid, _same_day_key(day))
+            if older(version, one) or (uid not in whole and older(version, series)):
+                done["old"] = True
+            elif cancelled:
+                if one:
+                    remove(one)
+                elif series and _happens(series, day):
+                    remove(series, day)
+                if series:
+                    skip_day(series, day)
+            else:
+                if series:
+                    skip_day(series, day)
+                put(one, ev, uid, version, day)
+    return done
 
 
 EVERYONE_WORDS = ("everyone", "both", "family", "all", "us")
 
 
 def get_people(cfg):
-    return [{"name": p.get("name", "").strip(), "color": p.get("color", "#4f8cff"),
+    return [{"id": p.get("id"), "name": p.get("name", "").strip(), "color": p.get("color", "#4f8cff"),
              "emails": [e.strip().lower() for e in p.get("emails", []) if e.strip()]}
             for p in cfg.get("people", []) if p.get("name", "").strip()]
 
@@ -1674,11 +2093,56 @@ def resolve_person(cfg, sender, subject, body):
     return "Everyone", subject, "default"
 
 
-def _email_text(msg):
-    body_text, ics_parts = "", []
+NEW_LINE_TAGS = ("br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "ul", "ol", "hr", "blockquote", "section", "article")
+TAG_RE = re.compile(r"</?([a-zA-Z][a-zA-Z0-9]*)")
+SKIP_END_RE = {name: re.compile("</%s" % name, re.I) for name in ("script", "style", "title")}
+READ_LIMIT = 100_000  # characters of an email that are looked through for a date
+
+
+def html_to_text(page):
+    """What an HTML email says. Goes through it once: searching from every "<" again took 20 seconds on a made-up one."""
+    out, at = [], 0
+    while True:
+        tag = page.find("<", at)
+        out.append(re.sub(r"\s+", " ", page[at:] if tag < 0 else page[at:tag]))
+        if tag < 0:
+            break
+        name = TAG_RE.match(page, tag)
+        if page.startswith("<!--", tag):
+            end, after = page.find("-->", tag + 4), 3
+        elif name or page.startswith(("<!", "<?"), tag):
+            end, after = page.find(">", tag), 1
+        else:  # a plain "less than"
+            out.append("<")
+            at = tag + 1
+            continue
+        if end < 0:
+            break
+        at = end + after
+        name = name.group(1).lower() if name else ""
+        if name in SKIP_END_RE and page[tag + 1] != "/":
+            close = SKIP_END_RE[name].search(page, at)
+            if not close:
+                break
+            at = close.start()
+        out.append("\n" if name in NEW_LINE_TAGS else " " if name in ("td", "th") else "")
+    return tidy_text(html.unescape("".join(out)))
+
+
+def tidy_text(text):
+    text = re.sub("[\u200b\u200c\u200d\u2060\ufeff\u00ad]", "", text.replace("\r\n", "\n").replace("\r", "\n"))  # characters that don't show
+    text = re.sub(r"[^\S\n]+", " ", text)
+    return re.sub(r"\n ?(?:\n ?){2,}", "\n\n", text)[:READ_LIMIT]
+
+
+def _email_text(msg, now=None):
+    """Returns (what the email says, its calendar parts). The HTML version is used when there is no plain
+    one, or when only the HTML one has a date."""
+    plain, page, ics_parts = "", "", []
     for part in msg.walk():
         ctype = part.get_content_type()
-        if part.is_multipart():
+        calendar = ctype == "text/calendar" or (part.get_filename() or "").lower().endswith(".ics")
+        if part.is_multipart() or not (calendar or ctype in ("text/plain", "text/html")):
             continue
         try:
             payload = part.get_content()
@@ -1686,41 +2150,133 @@ def _email_text(msg):
             payload = (part.get_payload(decode=True) or b"").decode("utf-8", "replace")
         if isinstance(payload, bytes):
             payload = payload.decode("utf-8", "replace")
-        if ctype == "text/calendar" or (part.get_filename() or "").lower().endswith(".ics"):
+        if calendar:
             ics_parts.append(payload)
-        elif ctype == "text/plain" and not body_text:
-            body_text = payload
-        elif ctype == "text/html" and not body_text:
-            html = re.sub(r"(?is)<(script|style).*?</\1>", " ", payload)
-            html = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</li>", "\n", html)
-            body_text = re.sub(r"<[^>]+>", " ", html)
-            body_text = re.sub(r"&nbsp;", " ", body_text)
-            body_text = re.sub(r"[ \t]+", " ", body_text)
-    return body_text, ics_parts
+        elif ctype == "text/plain" and not plain.strip():
+            plain = tidy_text(payload)
+        elif ctype == "text/html" and not page.strip():
+            page = html_to_text(payload)
+    now = now or datetime.now().astimezone()
+    if page.strip() and (not plain.strip() or (not find_dates(plain, now) and find_dates(page, now))):
+        plain = page
+    return plain, ics_parts
+
+
+# ---- who an email is really from ----
+
+def _header(msg, name, limit=2000):
+    """One header as text, from the first one with that name. Reading a made-up one can take seconds or fail,
+    so a very long one counts as missing."""
+    raw = next((str(v) for n, v in msg.raw_items() if n.lower() == name.lower()), "")
+    if len(raw) > limit:
+        return ""
+    try:
+        return re.sub(r"\s+", " ", str(msg.get(name) or "")).strip()
+    except Exception:
+        return ""
+
+
+def _sender_and_subject(msg):
+    text = _header(msg, "From")
+    try:  # the address itself, never one written into the name next to it
+        known = msg["From"].addresses if text else ()
+        sender = known[0].addr_spec if len(known) == 1 else ""
+    except Exception:
+        sender = parseaddr(text)[1]
+    return sender.lower()[:320], _header(msg, "Subject")[:500]
+
+
+def _related(a, b):
+    """The same domain, or one is part of the other, like mail.example.com and example.com."""
+    a, b = a.lower().strip(".<>\"' "), b.lower().strip(".<>\"' ")
+    small, big = sorted((a, b), key=len)
+    parts = small.split(".")
+    if len(parts) < 2 or (len(parts) == 2 and len(parts[1]) == 2 and parts[0] in ("co", "com", "org", "net", "edu", "gov", "gob", "ac", "or", "ne")):
+        return a == b  # co.uk is not one family's domain
+    return a == b or big.endswith("." + small)
+
+
+def _auth_results(text, quotes_in_notes):
+    """[(method, result, details)] from an Authentication-Results header, without its quoted texts and its
+    (notes): the sender can choose words in those. None if they don't add up."""
+    out, depth, quoted, skip = [], 0, False, False
+    for ch in text:
+        if skip:
+            skip = False
+        elif ch == "\\" and (quoted or depth):
+            skip = True
+        elif ch == '"' and (not depth or quotes_in_notes):
+            quoted = not quoted
+        elif quoted:
+            pass
+        elif ch == "(":
+            depth += 1
+            out.append(" ")
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                return None
+        elif not depth:
+            out.append(ch)
+    if depth or quoted:
+        return None
+    found = []
+    for piece in "".join(out).lower().split(";"):
+        m = re.match(r" *(dmarc|dkim|spf) *= *([a-z]+)", piece)
+        if m:
+            found.append((m.group(1), m.group(2), dict(re.findall(r"\b([a-z]+\.[a-z]+) *= *([^ ]+)", piece[m.end():]))))
+    return found
+
+
+def confirmed_sender(msg, sender):
+    """Anyone can write any address in From. The family's mail service checks it and says what it found in a
+    header at the very top; the ones below can come from the sender. Returns "pass", "fail", or "none" when
+    the service doesn't check, like for an email from the dashboard's own address."""
+    headers = [re.sub(r"\s+", " ", str(v)) for n, v in msg.raw_items() if n.lower() == "authentication-results"][:1]
+    if not headers:
+        return "none"
+    if len(headers[0]) > 10_000 or len([n for n, _ in msg.raw_items() if n.lower() == "from"]) != 1:
+        return "fail"
+    domain, said = sender.rsplit("@", 1)[-1], []
+    for quotes_in_notes in (True, False):  # services differ in this, so both ways of reading it have to agree
+        results = _auth_results(headers[0], quotes_in_notes)
+        if results is None:
+            return "fail"
+        dmarc = [(r, d) for m, r, d in results if m == "dmarc" and r in ("pass", "fail", "reject", "quarantine")]
+        if dmarc:
+            good = all(r == "pass" and _related(d.get("header.from", domain), domain) for r, d in dmarc)
+        elif results:
+            good = any(r == "pass" and any(_related(d[k].rsplit("@", 1)[-1], domain) for k in keys if k in d)
+                       for m, r, d in results for keys in [{"dkim": ("header.i", "header.d"), "spf": ("smtp.mailfrom",)}.get(m, ())])
+            if all(m == "dmarc" for m, _, _ in results):  # "none": it has nothing to go by
+                good = None
+        else:
+            good = None
+        said.append({True: "pass", False: "fail", None: "none"}[good])
+    return said[0] if said[0] == said[1] else "fail"
 
 
 import smtplib
 from email.utils import make_msgid
 
+MAX_NOTICES = 10  # a day, to everyone together
 AUTOMATED_SENDER_RE = re.compile(r"(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce|notifications?@|newsletter|marketing|info@)", re.I)
 
 
 def _looks_automated(msg, sender):
     if AUTOMATED_SENDER_RE.search(sender or ""):
         return True
-    if (msg.get("Auto-Submitted") or "no").strip().lower() != "no":
+    if any(n.lower() in ("list-unsubscribe", "list-id") for n, _ in msg.raw_items()):
         return True
-    if msg.get("List-Unsubscribe") or msg.get("List-Id"):
-        return True
-    if (msg.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk"):
-        return True
-    return False
+    return (_header(msg, "Auto-Submitted") or "no").lower() != "no" or _header(msg, "Precedence").lower() in ("bulk", "list", "junk")
 
 
-def send_not_added_notice(cfg, msg, sender, subject):
-    """Replies to a sender who isn't on the allowed list. Returns a short note for the log."""
+def send_not_added_notice(cfg, msg, sender):
+    """Replies to a sender who isn't on the allowed list, if Settings says so. Never says anything from their
+    email back, and only answers a confirmed sender: the others may have nothing to do with it.
+    Returns a short note for the log."""
     inbox = cfg.get("email_inbox", {})
-    if not inbox.get("bounce_unknown_senders", True):
+    if not inbox.get("bounce_unknown_senders", False):
         return "no notice sent (turned off)"
     me = (inbox.get("username") or "").strip().lower()
     password = (inbox.get("app_password") or "").replace(" ", "")
@@ -1728,93 +2284,170 @@ def send_not_added_notice(cfg, msg, sender, subject):
         return "no notice sent"
     if _looks_automated(msg, sender):
         return "no notice sent (automated email)"
+    if confirmed_sender(msg, sender) != "pass":
+        return "no notice sent (sender not confirmed)"
+    now = datetime.now().astimezone()
     with _family_lock:
-        data = _load_family()
-        last = data.setdefault("notices_sent", {}).get(sender)
-    if last:
+        sent = _load_family().get("notices_sent") or {}
+
+    def recent(told, days=1):
         try:
-            if datetime.now().astimezone() - datetime.fromisoformat(last) < timedelta(days=1):
-                return "no notice sent (already told them today)"
-        except ValueError:
-            pass
+            return now - datetime.fromisoformat(told) < timedelta(days=days)
+        except (TypeError, ValueError):
+            return False
+    if recent(sent.get(sender)):
+        return "no notice sent (already told them today)"
+    if len([t for t in sent.values() if recent(t)]) >= MAX_NOTICES:
+        return "no notice sent (enough for today)"
+
+    def remember(data):
+        kept = {k: v for k, v in (data.get("notices_sent") or {}).items() if recent(v, 7)}  # forget old ones so the file stays small
+        data["notices_sent"] = dict(kept, **{sender: now.isoformat()})
+    change_family(remember)  # before sending: if this can't be saved, nobody gets a notice at every check
     reply = email.message.EmailMessage()
     reply["From"] = me
     reply["To"] = sender
-    reply["Subject"] = "Not added: " + (clean_subject(subject) if subject else "your email")
+    reply["Subject"] = "Your email was not added"
     reply["Auto-Submitted"] = "auto-replied"
     reply["Message-ID"] = make_msgid()
-    if msg.get("Message-ID"):
-        reply["In-Reply-To"] = msg["Message-ID"]
-        reply["References"] = msg["Message-ID"]
+    if re.fullmatch(r"<[\w.+=@$-]{3,200}>", _header(msg, "Message-ID"), re.A):
+        reply["In-Reply-To"] = reply["References"] = _header(msg, "Message-ID")
     reply.set_content(
         "Hi,\n\n"
         "This address only adds events to a family calendar for people on its list, "
-        "so your email" + (f' "{clean_subject(subject)}"' if subject else "") + " was not added.\n\n"
+        "so your email was not added.\n\n"
         "If you should be on the list, ask the family to add your email address.\n\n"
         "This is an automatic reply. You'll get it at most once a day.\n")
     try:
-        with smtplib.SMTP_SSL(inbox.get("smtp_host", "smtp.gmail.com"), int(inbox.get("smtp_port", 465)), timeout=20) as smtp:
+        with smtplib.SMTP_SSL(inbox.get("smtp_host", "smtp.gmail.com"), int(inbox.get("smtp_port", 465)), timeout=20,
+                              context=ssl.create_default_context()) as smtp:
             smtp.login(me, password)
             smtp.send_message(reply)
     except Exception as e:
         return f"could not send a notice ({e})"
-    with _family_lock:
-        data = _load_family()
-        notices = data.setdefault("notices_sent", {})
-        notices[sender] = datetime.now().astimezone().isoformat()
-        # forget old entries so the file stays small
-        cutoff = datetime.now().astimezone() - timedelta(days=7)
-        for k in [k for k, v in notices.items() if datetime.fromisoformat(v) < cutoff]:
-            notices.pop(k, None)
-        _save_family(data)
     return "sent them a not-added notice"
 
 
-def process_email_message(msg, cfg, check_sender=True, notify=True):
-    """msg: email.message.EmailMessage. Adds events to the family calendar. Returns a result string."""
-    inbox = cfg.get("email_inbox", {})
-    sender = parseaddr(msg.get("From", ""))[1].lower()
-    subject = str(msg.get("Subject", "") or "")
-    body_text, ics_parts = _email_text(msg)
-    try:
-        raw = msg.as_string()
-    except Exception:
-        raw = f"From: {sender}\nSubject: {subject}\n\n{body_text}"
+# ---- from an email to an event ----
 
-    if check_sender and sender not in allowed_senders(cfg):
-        note = send_not_added_notice(cfg, msg, sender, subject) if notify else "no notice sent"
+def _email_id(msg):
+    return _header(msg, "Message-ID", 1000)[:300]
+
+
+def seen_email(msg, mark=""):
+    """Was this very email handled already? It comes again when the connection drops before it's marked as read."""
+    with _family_lock:
+        return bool(_email_id(msg)) and mark + _email_id(msg) in (_load_family().get("seen_emails") or [])
+
+
+def _remember_email(data, email_id):
+    if email_id:
+        data["seen_emails"] = ([email_id] + [x for x in data.get("seen_emails") or [] if x != email_id])[:300]
+
+
+def screen_email(msg, cfg, notify=True):
+    """Decides from the headers alone if an email may be read. Returns None if so, or else what was done with it."""
+    sender, subject = _sender_and_subject(msg)
+    if sender not in allowed_senders(cfg):
+        note = send_not_added_notice(cfg, msg, sender) if notify else "no notice sent"
         log_inbox(sender, subject, f"Ignored: sender is not on the allowed list; {note}")
         return "ignored"
+    if seen_email(msg):
+        return "repeat"
+    if confirmed_sender(msg, sender) == "fail":
+        if seen_email(msg, "unverified "):
+            return "repeat"
+        person, subject, reason = resolve_person(cfg, sender, subject, "")
 
-    now = datetime.now().astimezone()
-    person, subject, reason = resolve_person(cfg, sender, subject, body_text)
-    found, method = [], ""
-    for ics in ics_parts:
-        found += events_from_ics_text(ics, now)
-        method = "calendar invite"
-    if not found and inbox.get("use_claude") and inbox.get("anthropic_api_key"):
+        def note_it(data):
+            _add_to_log(data, sender, subject, "Not added: it claims to be from this address, but the mail service couldn't confirm it",
+                        person=person, status="unverified", reason=reason)
+            _remember_email(data, "unverified " + _email_id(msg))
+        change_family(note_it)
+        return "unverified"
+    return None
+
+
+def process_email_message(msg, cfg, check_sender=True, notify=True):
+    """msg: email.message.EmailMessage. Adds events to the family calendar. Returns what happened in a word."""
+    done = screen_email(msg, cfg, notify) if check_sender else None
+    return done or add_from_email(msg, cfg)
+
+
+def add_from_email(msg, cfg):
+    """Reads an email that passed screen_email, and saves all it changes in one go. Raises only NotSaved."""
+    inbox, now = cfg.get("email_inbox", {}), datetime.now().astimezone()
+    sender, subject = _sender_and_subject(msg)
+    person, reason, body, ics_parts, invites, found, method = "Everyone", None, "", [], [], [], ""
+    nothing = "No date found, nothing added"
+    try:
+        body, ics_parts = _email_text(msg, now)
+        person, subject, reason = resolve_person(cfg, sender, subject, body)
+        if ics_parts:
+            invites, method = invite_parts(ics_parts), "calendar invite"
+        else:
+            if inbox.get("use_claude") and inbox.get("anthropic_api_key"):
+                try:
+                    found, method = parse_with_claude(subject, body, inbox, now, cfg.get("timezone")) or [], "Claude"
+                except Exception as e:
+                    _log("Claude couldn't read an email, so the built-in reader did (%s)" % e)
+            if not found:
+                found, method = parse_event_text(subject, body, now), "built-in reader"
+    except Exception as e:  # an email nobody can read must not stop the ones after it
+        _log("Couldn't read an email: %s" % e)
+        nothing = "This email couldn't be read, nothing added"
+    source, moved = {"type": "email", "from": sender, "subject": subject, "method": method}, []
+
+    def count(n):
+        return "%d event%s" % (n, "" if n == 1 else "s")
+
+    def save(data):
+        _remember_email(data, _email_id(msg))
+        added, notes, outcome, missing = [], [], "added", nothing
+        if ics_parts:
+            done = apply_invites(data, invites, person, reason == "tag", source)
+            added = done["added"]
+            if done["updated"]:
+                notes.append("Updated " + count(len(done["updated"])) + ": " + ", ".join(done["updated"][:5]))
+            if done["removed"]:
+                notes.append("Removed " + count(len(done["removed"])) + ": " + ", ".join(done["removed"][:5]))
+            moved.extend(done["moved"])
+            outcome = "added" if added else "updated" if done["updated"] else "removed" if done["removed"] else "nothing"
+            if outcome == "nothing":
+                if done["old"]:
+                    notes.append("An older version of an invite, nothing was changed")
+                elif invites and not done["unread"]:
+                    notes.append("A cancelled event that isn't on the Family calendar, nothing was changed")
+                elif any(_invite_method(t) in ANSWERS for t in ics_parts):
+                    notes.append("An answer to an invite, nothing to add")
+                else:  # not guessed from the text around it
+                    missing = "The invite couldn't be read, nothing added"
+        else:
+            for ev in found[:10]:
+                one = make_family_event(ev["title"], ev["start"], ev["end"], ev["allDay"], ev.get("location", ""), ev.get("description", ""), person=person, source=source)
+                data["events"].append(one)
+                added.append(one["id"])
+        if added:
+            notes.insert(0, "Added %s for %s (%s)" % (count(len(added)), person, method))
+        elif not notes:
+            _add_to_log(data, sender, subject, missing, person=person, status="no-date", reason=reason, preview=body)
+            return "no-date"
+        _add_to_log(data, sender, subject, "; ".join(notes), added, person, status="review" if added and reason != "tag" else "done", reason=reason, preview=body)
+        return outcome
+    try:
+        outcome = change_family(save)
+    except NotSaved:
+        raise
+    except Exception as e:  # an invite with a day in the year 1, for example. Nothing of it was saved
+        _log("Couldn't use an emailed invite: %s" % e)
+        ics_parts, nothing, moved = [], "The invite couldn't be read, nothing added", []
+        outcome = change_family(save)
+    for event_id, old, new in moved:
         try:
-            found = parse_with_claude(subject, body_text, inbox, now) or []
-            method = "Claude"
-        except Exception as e:
-            log_inbox(sender, subject, f"Claude could not read it ({e}); trying the built-in reader")
-    if not found:
-        found = parse_event_text(subject, body_text, now)
-        method = "built-in reader"
-    if not found:
-        log_inbox(sender, subject, "No date found, nothing added", person=person, status="no-date",
-                  reason=reason, raw=raw, preview=body_text)
-        return "no-date"
-
-    ids = []
-    for ev in found[:10]:
-        added = add_family_event(ev["title"], ev["start"], ev["end"], ev["allDay"], ev.get("location", ""),
-                                 ev.get("description", ""), rrule=ev.get("rrule"), person=person, zone=ev.get("zone"),
-                                 source={"type": "email", "from": sender, "subject": subject, "method": method})
-        ids.append(added["id"])
-    log_inbox(sender, subject, f"Added {len(ids)} event{'s' if len(ids) != 1 else ''} for {person} ({method})", ids, person,
-              status="done" if reason == "tag" else "review", reason=reason, preview=body_text)
-    return "added"
+            move_overrides(event_id, old, new)
+        except OSError as e:
+            _log("Couldn't move an event's color to its new day: %s" % e)
+    return outcome
 
 
 # ---- people and allowed senders, edited from the dashboard ----
@@ -1832,10 +2465,125 @@ def clean_people(people_in):
             e = str(e).strip().lower()
             if EMAIL_RE.match(e) and e not in emails:
                 emails.append(e)
-        people.append({"name": name, "color": color, "emails": emails[:10]})
+        people.append({"id": p.get("id"), "name": name, "color": color, "emails": emails[:10]})
     return people
 
 
+# ---- permanent ids, so that a new name isn't taken for a new person, calendar or filter ----
+
+NAMED = {  # what Settings can change in each; anything else in there is kept as it is
+    "people": ("id", "name", "color", "emails"), "calendars": ("id", "name", "color", "ics", "source", "quiet", "person"),
+    "filters": ("id", "name", "color", "emoji")}
+
+
+def _new_id():
+    return uuid.uuid4().hex[:8]
+
+
+def settle_ids(kind, items, old):
+    """Finds the old entry each new one stands for: by id, or for a page from before there were ids by link or
+    name (only the Family calendar has a source). Gives new ones an id. Returns the new names, {old name: new name}."""
+    left, renamed = [o for o in old or [] if isinstance(o, dict)], {}
+
+    def take(item, key):
+        found = next((n for n, o in enumerate(left) if item.get(key) and o.get(key) == item[key]), None)
+        if found is None:
+            return False
+        o = left.pop(found)
+        item["id"] = o.get("id") or _new_id()
+        for k, v in o.items():
+            if k not in NAMED[kind]:
+                item.setdefault(k, v)
+        if o.get("name") and o["name"] != item["name"]:
+            renamed[o["name"]] = item["name"]
+        return True
+    todo = list(items)
+    for key in ("id", "ics", "source", "name"):
+        todo = [i for i in todo if not take(i, key)]
+    for item in todo:
+        item["id"] = _new_id()
+    return renamed
+
+
+def give_ids(cfg):
+    """Once, at the first start of 1.4.3: ids for everyone and everything set up before, after a backup."""
+    def missing(c):
+        return [x for kind in NAMED for x in c.get(kind) or [] if isinstance(x, dict) and not x.get("id")]
+    if not cfg.get("setup_complete") or not missing(cfg):
+        return cfg
+    try:
+        backup_now("before-update")
+        with _config_lock:
+            new = load_config()
+            for x in missing(new):
+                x["id"] = _new_id()
+            write_config(new)
+        return new
+    except Exception as e:  # everything still works by name; the next start tries again
+        _log("Couldn't give people and calendars their ids: %s" % e)
+        return cfg
+
+
+@contextlib.contextmanager
+def carried_names(old_calendars, people=None, calendars=None, filters=None):
+    """What the family saved under a person's, a calendar's or a filter's old name goes along to the new one:
+    whose event it is, colors, hidden events, filter tags and the countdown. All at once, so two can trade
+    names. Save the settings inside it: if that fails, everything is put back."""
+    with _family_lock, _ov_lock, _board_lock:
+        files = []  # (path, before, after, indent)
+        if people:
+            before = _load_family()
+            after = copy.deepcopy(before)
+            for e in after["events"] + after["inbox_log"]:
+                if e.get("person") in people:
+                    e["person"] = people[e["person"]]
+            files.append((FAMILY_PATH, before, after, 2))
+        if calendars or filters:
+            before = load_overrides()
+            names = [c.get("name", "Calendar") for c in old_calendars or []]
+            after = _rekeyed(before, lambda key: _renamed_key(key, names, calendars or {}))
+            for key in before:
+                if names.count(_calendar_of(key, names)) > 1:  # another calendar still has the old name, and it could be that one's
+                    after.setdefault(key, before[key])
+            for key, entry in after.items():
+                if filters and entry.get("filters"):
+                    after[key] = dict(entry, filters=list(dict.fromkeys(filters.get(n, n) for n in entry["filters"])))
+            files.append((OVERRIDES_PATH, before, after, 1))
+        if filters:
+            before = read_data(BOARD_PATH)
+            after = copy.deepcopy(before)
+            if (after.get("countdown") or {}).get("filter") in filters:
+                after["countdown"]["filter"] = filters[after["countdown"]["filter"]]
+            files.append((BOARD_PATH, before, after, 1))
+        written = []
+        try:
+            for path, before, after, indent in files:
+                if after != before:
+                    write_json(path, after, indent)
+                    written.append((path, before, indent))
+            yield
+        except BaseException:
+            for path, before, indent in written:
+                try:
+                    write_json(path, before, indent)
+                except OSError as e:
+                    _log("Couldn't put %s back: %s" % (os.path.basename(path), e))
+            raise
+
+
+def _calendar_of(key, names):
+    """Which calendar an on-screen change belongs to. Keys are calendar|event or calendar|event|start, and card|widget for cards."""
+    if key.startswith("card|") and key[5:] in WIDGETS:
+        return None
+    return next((n for n in sorted(names, key=len, reverse=True) if key.startswith(n + "|")), None)
+
+
+def _renamed_key(key, names, renamed):
+    name = _calendar_of(key, names)
+    return renamed[name] + key[len(name):] if name in renamed else key
+
+
+@changes_config
 def save_people(people_in, senders_in):
     cfg = load_config()
     people = clean_people(people_in)
@@ -1845,9 +2593,14 @@ def save_people(people_in, senders_in):
         e = str(e).strip().lower()
         if EMAIL_RE.match(e) and e not in taken and e not in senders:
             senders.append(e)
+    renamed = settle_ids("people", people, cfg.get("people"))
+    for c in cfg.get("calendars") or []:
+        if c.get("person") in renamed:
+            c["person"] = renamed[c["person"]]
     cfg["people"] = people
     cfg.setdefault("email_inbox", {})["allowed_senders"] = senders
-    write_config(cfg)
+    with carried_names(cfg.get("calendars"), people=renamed):
+        write_config(cfg)
     return cfg
 
 
@@ -1872,36 +2625,54 @@ def inbox_action(item_id, action, body):
 
 
 def imap_connect(host, port=993, timeout=30):
-    """Always with a time limit: a mail server that stopped answering used to stop email checks for good."""
+    """Always with a time limit: a mail server that stopped answering used to stop email checks for good.
+    The server's certificate is checked, so the password only goes to the real one."""
+    context = ssl.create_default_context()
     try:
-        return imaplib.IMAP4_SSL(host or "imap.gmail.com", int(port or 993), timeout=timeout)
+        return imaplib.IMAP4_SSL(host or "imap.gmail.com", int(port or 993), ssl_context=context, timeout=timeout)
     except TypeError:  # Python 3.8 and older
-        return imaplib.IMAP4_SSL(host or "imap.gmail.com", int(port or 993))
+        return imaplib.IMAP4_SSL(host or "imap.gmail.com", int(port or 993), ssl_context=context)
+
+
+def _imap_get(conn, num, what):
+    _, answer = conn.fetch(num, "(BODY.PEEK[%s])" % what)
+    raw = next((p[1] for p in answer or [] if isinstance(p, tuple)), None)
+    return email.message_from_bytes(raw, policy=email.policy.default) if raw else None
 
 
 def check_imap(cfg):
     inbox = cfg.get("email_inbox", {})
     if not inbox.get("enabled") or not inbox.get("username") or not inbox.get("app_password"):
         return
-    conn = imap_connect(inbox.get("imap_host"), inbox.get("imap_port"))
+    conn, unsaved = imap_connect(inbox.get("imap_host"), inbox.get("imap_port")), None
     try:
         conn.login(inbox["username"], inbox["app_password"].replace(" ", ""))
         conn.select(inbox.get("folder", "INBOX"))
         typ, data = conn.search(None, "UNSEEN")
         for num in (data[0].split() if data and data[0] else [])[:20]:
-            typ, msg_data = conn.fetch(num, "(BODY.PEEK[])")
-            raw = next((p[1] for p in msg_data if isinstance(p, tuple)), None)
-            if raw:
-                try:
-                    process_email_message(email.message_from_bytes(raw, policy=email.policy.default), cfg)
-                except Exception as e:
-                    log_inbox("", "", f"Error reading an email: {e}")
+            msg = _imap_get(conn, num, "HEADER")  # only the headers, until it's clear who sent it
+            try:
+                if msg is not None and screen_email(msg, cfg) is None:
+                    msg = _imap_get(conn, num, "")
+                    if msg is not None:
+                        add_from_email(msg, cfg)
+                if msg is None:
+                    continue  # the server didn't send it this time
+            except NotSaved as e:  # it stays unread, and is tried again at the next check
+                unsaved = e
+                continue
+            except (imaplib.IMAP4.error, OSError):
+                raise  # the connection is gone; the rest waits for the next check
+            except Exception as e:
+                _log("Couldn't handle an email: %s" % e)
             conn.store(num, "+FLAGS", "\\Seen")
     finally:
         try:
             conn.logout()
         except Exception:
             pass
+    if unsaved:
+        raise unsaved
 
 
 def check_drop_folder(cfg):
@@ -1926,6 +2697,8 @@ def check_drop_folder(cfg):
                 msg = email.message_from_bytes(raw, policy=email.policy.default)
             process_email_message(msg, cfg, check_sender=False)
             folder = "done"
+        except NotSaved:
+            raise  # the file stays where it is, for the next try
         except Exception as e:
             _log("Couldn't read %s from inbox_drop: %s" % (name, e))
             folder = "failed"
@@ -1940,6 +2713,8 @@ def inbox_worker():
             cfg = load_config()
             try:
                 check_drop_folder(cfg)
+            except NotSaved:
+                raise
             except OSError as e:  # the folder itself is the problem; email still gets checked
                 _log("inbox_drop problem: %s" % e)
             every = max(1, float(cfg.get("email_inbox", {}).get("check_every_minutes", 2))) * 60
@@ -1947,14 +2722,18 @@ def inbox_worker():
                 last_imap = time.time()
                 check_imap(cfg)
                 health_set("email")
+        except NotSaved as e:
+            health_set("email", "An email couldn't be saved", e, "email-save")
+            _log("An email couldn't be saved: %s" % e)
+        except ssl.SSLCertVerificationError as e:
+            health_set("email", "The mail server couldn't be verified", e, "email-cert")
+            _log("The mail server couldn't be verified: %s" % e)
         except imaplib.IMAP4.error as e:
             health_set("email", "Email sign-in failed", e)
             _log("Email sign-in problem: %s" % e)
-            last_imap = time.time()
         except Exception as e:
             health_set("email", "Email forwarding can't connect", e, "email-net")
             _log("Email check problem: %s" % e)
-            last_imap = time.time()
         time.sleep(20)
 
 
@@ -2088,9 +2867,10 @@ def hue_pair(ip=None):
             continue
         r = r[0] if isinstance(r, list) and r else {}
         if "success" in r:
-            cfg = load_config()
-            cfg["hue"] = {"bridge_ip": addr, "username": r["success"]["username"], "rooms": []}
-            write_config(cfg)
+            with _config_lock:
+                cfg = load_config()
+                cfg["hue"] = {"bridge_ip": addr, "username": r["success"]["username"], "rooms": []}
+                write_config(cfg)
             return {"ok": True, "bridge_ip": addr}
         err = r.get("error") or {}
         if err.get("type") == 101:
@@ -2099,6 +2879,7 @@ def hue_pair(ip=None):
     return {"ok": False, "error": last}
 
 
+@changes_config
 def hue_forget():
     cfg = load_config()
     cfg.pop("hue", None)
@@ -2107,11 +2888,12 @@ def hue_forget():
 
 
 def hue_set_rooms(rooms):
-    cfg = load_config()
-    h = dict(cfg.get("hue") or {})
-    h["rooms"] = [str(r)[:8] for r in (rooms or []) if re.fullmatch(r"\d{1,6}", str(r))][:12]
-    cfg["hue"] = h
-    write_config(cfg)
+    with _config_lock:
+        cfg = load_config()
+        h = dict(cfg.get("hue") or {})
+        h["rooms"] = [str(r)[:8] for r in (rooms or []) if re.fullmatch(r"\d{1,6}", str(r))][:12]
+        cfg["hue"] = h
+        write_config(cfg)
     return hue_status()
 
 
@@ -2558,7 +3340,7 @@ def restore_backup(name):
     if not os.path.exists(path):
         raise ValueError("That backup is gone.")
     backup_now("before-restore")
-    with _maint_lock, zipfile.ZipFile(path) as z:
+    with _config_lock, _family_lock, _ov_lock, _board_lock, _maint_lock, zipfile.ZipFile(path) as z:
         for f in z.namelist():
             if f in DATA_FILES:
                 data = z.read(f)
@@ -2691,23 +3473,24 @@ def _clean_import(files):
 def import_settings(data):
     """Replaces what is set up on this device with an export, after a backup, and restarts."""
     files = check_export(data)
-    own = load_config()
-    cfg = {k: v for k, v in files["config.json"].items() if k not in DEVICE_SETTINGS}
-    cfg.update({k: own[k] for k in DEVICE_SETTINGS if k in own})
+    def with_own(own):
+        cfg = {k: v for k, v in files["config.json"].items() if k not in DEVICE_SETTINGS}
+        cfg.update({k: own[k] for k in DEVICE_SETTINGS if k in own})
+        return cfg
     program = {}
     for rel in _code_paths():
         with open(os.path.join(HERE, *rel.split("/")), "rb") as f:
             program[rel] = f.read()
     try:
-        try_out(program, APP_VERSION, cfg, data=files)
+        try_out(program, APP_VERSION, with_own(load_config()), data=files)
     except ValueError:
         raise ValueError("The dashboard couldn't start with those settings, so nothing was changed.")
     backup_now("before-import")
-    with _family_lock, _ov_lock, _board_lock:
+    with _config_lock, _family_lock, _ov_lock, _board_lock:
         for name in EXPORT_FILES:
             if name != "config.json":
                 write_json(os.path.join(HERE, name), files[name], indent=2)
-    write_config(cfg)  # last, so an import cut short by a power failure isn't taken for a finished one
+        write_config(with_own(load_config()))  # last, so an import cut short by a power failure isn't taken for a finished one
     _log("Settings imported from an export made by version %s" % str(data.get("version"))[:12])
     schedule_restart()
     return {"ok": True}
@@ -3326,6 +4109,77 @@ def load_overrides():
     return read_data(OVERRIDES_PATH)
 
 
+def _rekeyed(old, new_key):
+    """On-screen changes under the keys new_key(old key) gives. A moved one counts more than what was there."""
+    data = {}
+    for key, entry in old.items():
+        to = new_key(key)
+        data[to] = dict(data.get(to, {}), **entry) if to != key else dict(entry, **data.get(to, {}))
+    return data
+
+
+def rekey_overrides(new_key):
+    with _ov_lock:
+        old = load_overrides()
+        data = _rekeyed(old, new_key)
+        if list(data) != list(old):
+            write_json(OVERRIDES_PATH, data)
+        return data
+
+
+def move_overrides(event_id, old, new):
+    """An event got a new start: its color, emoji and hiding on the screen go along. They are kept by start, as
+    calendar|id|start; for a repeating event each changed day has its own."""
+    def shown(v):
+        return _iso(v.astimezone() if isinstance(v, datetime) else v)
+    old, new = _from_iso(old), _from_iso(new)
+
+    def new_key(key):
+        head, found, when = key.rpartition("|%s|" % event_id)
+        if not found:
+            return key
+        if when == shown(old):
+            return head + found + shown(new)
+        try:
+            at = _from_iso(when)
+            if isinstance(at, datetime) and isinstance(old, datetime) and isinstance(new, datetime):
+                def wall(v):
+                    return v.astimezone().replace(tzinfo=None)
+                return head + found + shown(wall(at) + (wall(new) - wall(old)))
+            if not isinstance(at, datetime) and not isinstance(old, datetime) and not isinstance(new, datetime):
+                return head + found + shown(at + (new - old))
+        except ValueError:
+            pass
+        return key
+    rekey_overrides(new_key)
+
+
+def public_overrides(cfg):
+    """What the screen gets. A hidden event keeps its title for the list of hidden ones, but not when it's private."""
+    data, busy = load_overrides(), busy_word(cfg)
+    for cal in cfg.get("calendars", []) if data else []:
+        src, prefix = (cal.get("ics") or "").strip(), cal.get("name", "Calendar") + "|"
+        cached = src and _cached_ics(src)
+        private = _private_uids(cached[1]) if cached else ()
+        if not private:
+            continue
+        # changes made to one without a UID were kept under its title before 1.4.3
+        by_title = {prefix + ev.get("SUMMARY", "(No title)"): prefix + _no_uid(ev) for ev in cached[1] if not ev.get("UID") and _no_uid(ev) in private}
+
+        def new_key(key):
+            for old in (key, key.rsplit("|", 1)[0]):
+                if old in by_title:
+                    return by_title[old] + key[len(old):]
+            return key
+        if any(new_key(k) != k for k in data):
+            data = rekey_overrides(new_key)
+        for key, entry in data.items():
+            rest = key[len(prefix):]
+            if busy and entry.get("title") and key.startswith(prefix) and (rest in private or rest.rsplit("|", 1)[0] in private):
+                data[key] = dict(entry, title=busy)
+    return data
+
+
 def save_override(body):
     """body: {"key": "...", "color": "#hex"|null, "emoji": "x"|null, "hidden": bool, "title": "...", "date": "..."}
     Empty values remove that change; a key with nothing left is removed."""
@@ -3397,11 +4251,12 @@ def apply_timezone(cfg):
 
 
 def write_config(cfg):
-    write_json(CONFIG_PATH, cfg, indent=2)
-    try:
-        write_json(CONFIG_COPY, cfg, indent=2)
-    except OSError:
-        pass
+    with _config_lock:
+        write_json(CONFIG_PATH, cfg, indent=2)
+        try:
+            write_json(CONFIG_COPY, cfg, indent=2)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -3417,6 +4272,7 @@ def only_this_device(cfg):
     return host in ("localhost", "::1") or host.startswith("127.")
 
 
+@changes_config
 def ready_for_phones(cfg):
     """Once: makes the key for the Family calendar's link. A family that already lets other devices in keeps what
     works for them today; a new one never starts with that."""
@@ -3491,10 +4347,11 @@ def clean_filters(items):
             continue
         seen.add(name.lower())
         color = f.get("color") if HEX_RE.match(str(f.get("color") or "")) else ""
-        out.append({"name": name, "color": color, "emoji": _clean_str(f.get("emoji"), 8)})
+        out.append({"id": f.get("id"), "name": name, "color": color, "emoji": _clean_str(f.get("emoji"), 8)})
     return out[:20]
 
 
+@changes_config
 def save_setup(new):
     """Checks the wizard's answers and writes them into config.json. Returns (cfg, errors)."""
     cfg = load_config()
@@ -3522,6 +4379,7 @@ def save_setup(new):
             cfg["timezone"] = tz
 
     people = clean_people(new.get("people"))
+    new_people = settle_ids("people", people, cfg.get("people"))
     cfg["people"] = people
     person_names = {p["name"] for p in people}
 
@@ -3531,7 +4389,7 @@ def save_setup(new):
         color = c.get("color") if HEX_RE.match(str(c.get("color", ""))) else "#4f8cff"
         if c.get("source") == "dashboard":
             if family is None:
-                family = {"name": name or "Family", "color": color, "source": "dashboard"}
+                family = {"id": c.get("id"), "name": name or "Family", "color": color, "source": "dashboard"}
                 if c.get("quiet"):
                     family["quiet"] = True
                 cals.append(family)
@@ -3542,14 +4400,17 @@ def save_setup(new):
         if not re.match(r"^(https?|webcal)://", link, re.I):
             errors.append(f'The link for "{name or "a calendar"}" should start with https:// or webcal://')
             continue
-        entry = {"name": name or "Calendar", "color": color, "ics": link}
+        entry = {"id": c.get("id"), "name": name or "Calendar", "color": color, "ics": link}
         if c.get("quiet"):
             entry["quiet"] = True
-        if c.get("person") in person_names:
-            entry["person"] = c["person"]
+        who = c.get("person")
+        who = who if who in person_names else new_people.get(who)  # a page that still sends the old name
+        if who:
+            entry["person"] = who
         cals.append(entry)
     if family is None:
         cals.insert(0, {"name": "Family", "color": "#2bb673", "source": "dashboard"})
+    old_cals, new_cals, new_filters = cfg.get("calendars"), settle_ids("calendars", cals, cfg.get("calendars")), {}
     cfg["calendars"] = cals
 
     old_inbox = cfg.get("email_inbox", {})
@@ -3563,7 +4424,7 @@ def save_setup(new):
         inbox["app_password"] = _clean_str(ni["app_password"], 100)
     inbox["allowed_senders"] = [e.strip().lower() for e in (ni.get("allowed_senders") or []) if EMAIL_RE.match(e.strip())]
     inbox["use_claude"] = bool(ni.get("use_claude"))
-    inbox["bounce_unknown_senders"] = bool(ni.get("bounce_unknown_senders", True))
+    inbox["bounce_unknown_senders"] = bool(ni.get("bounce_unknown_senders", old_inbox.get("bounce_unknown_senders", False)))
     if ni.get("anthropic_api_key"):
         inbox["anthropic_api_key"] = _clean_str(ni["anthropic_api_key"], 300)
     inbox.setdefault("folder", "INBOX")
@@ -3585,6 +4446,7 @@ def save_setup(new):
 
     cfg["merge_duplicates"] = new.get("merge_duplicates", cfg.get("merge_duplicates", True)) is not False
     cfg["overlap_warnings"] = new.get("overlap_warnings", cfg.get("overlap_warnings", True)) is not False
+    cfg["private_busy"] = new.get("private_busy", cfg.get("private_busy", True)) is not False
     cfg["weather_alerts"] = new.get("weather_alerts", cfg.get("weather_alerts", True)) is not False
     if new.get("language") in ("en", "es"):
         cfg["language"] = new["language"]
@@ -3603,7 +4465,9 @@ def save_setup(new):
         else:
             cfg["update_url"] = u
     if "filters" in new:
-        cfg["filters"] = clean_filters(new.get("filters"))
+        filters = clean_filters(new.get("filters"))
+        new_filters = settle_ids("filters", filters, cfg.get("filters"))
+        cfg["filters"] = filters
     if "wifi_dashboard" in new:
         cfg["wifi_dashboard"] = bool(new["wifi_dashboard"])
     if cfg.get("feed_old_link") and "feed_old_link" in new:  # can be turned off, never back on
@@ -3621,7 +4485,12 @@ def save_setup(new):
     if errors:
         return None, errors
     cfg["setup_complete"] = True
-    write_config(cfg)
+    try:
+        with carried_names(old_cals, new_people, new_cals, new_filters):
+            write_config(cfg)
+    except OSError as e:
+        _log("Settings couldn't be saved: %s" % e)
+        return None, ["Couldn't save. This device's storage may be full."]
     apply_timezone(cfg)
     with _ics_lock:
         _ics_cache.clear()
@@ -3633,14 +4502,18 @@ def test_calendar_link(link):
     if not re.match(r"^(https?|webcal)://", link, re.I):
         return {"ok": False, "error": "Calendar links start with https:// or webcal://"}
     try:
-        raw = http_get(re.sub(r"^webcal://", "https://", link, flags=re.I), timeout=20).decode("utf-8", "replace")
+        raw = _download_ics(link)[0]
     except urllib.error.HTTPError as e:
         hint = " Copy the secret iCal address again; it may have been reset." if e.code in (401, 403, 404) else ""
         return {"ok": False, "error": f"The calendar service said no (error {e.code}).{hint}"}
     except Exception as e:
         return {"ok": False, "error": "Couldn't reach that link: " + without_secrets(e, {"calendars": [{"ics": link}]})}
-    if "BEGIN:VCALENDAR" not in raw[:2000]:
+    if "BEGIN:VCALENDAR" not in raw:
         return {"ok": False, "error": "That link opens a web page, not a calendar feed. Use the iCal (.ics) address."}
+    try:
+        _check_ics(raw)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
     m = re.search(r"^X-WR-CALNAME:(.+)$", raw, re.M)
     today = date.today()
     count = len(events_in_range(parse_ics(raw), today, today + timedelta(days=30), "test", "#000"))
@@ -3660,6 +4533,8 @@ def test_email_login(host, username, password):
         return {"ok": False, "error": "Enter the email address and app password first."}
     try:
         conn = imap_connect(host, timeout=20)
+    except ssl.SSLCertVerificationError:
+        return {"ok": False, "error": "The mail server's security certificate couldn't be verified, so the password wasn't sent. Check the date and time on this device."}
     except Exception:
         return {"ok": False, "error": "Couldn't reach the mail server. Check the internet connection and the server name."}
     try:
@@ -3970,7 +4845,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "not found"}, 404)
         if path == "/api/overrides":
             try:
-                return self.send_json({"overrides": save_override(body)})
+                save_override(body)
+                return self.send_json({"overrides": public_overrides(cfg)})
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 400)
         if path == "/api/people":
@@ -4067,7 +4943,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path == "/family.ics":
             return self.send_body(family_ics().encode("utf-8"), "text/calendar; charset=utf-8")
         if parsed.path == "/api/overrides":
-            return self.send_json({"overrides": load_overrides()})
+            return self.send_json({"overrides": public_overrides(cfg)})
         if parsed.path == "/api/board":
             return self.send_json({"board": load_board()})
         if parsed.path == "/api/alerts":
@@ -4130,7 +5006,9 @@ def main():
     if settle_update():
         time.sleep(30)  # the restart is on its way
         return
+    tidy_temp_files()
     cfg = check_settings_file()
+    cfg = give_ids(cfg)
     if not cfg.get("setup_complete"):
         whats_new_seen()  # nothing is new on a new tablet
     cfg = ready_for_phones(cfg)

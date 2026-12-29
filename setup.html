@@ -195,7 +195,28 @@ const nextColor = () => {
   const fam = (S.calendars.find(c => c.source === 'dashboard') || {}).color, free = PALETTE.filter(c => !S.people.some(p => p.color === c));
   return free.find(c => c !== '#2bb673' && c !== fam) || free[0] || PALETTE[0];
 };
-function personColor(n) { const p = S.people.find(x => x.name === n); return p ? p.color : null; }
+// each person has an id that stays when the name changes; calendars point at it while the page is open
+let newIds = 0, savedNames = null;
+const newId = () => 'new' + ++newIds;
+const owner = c => S.people.find(p => p.id === c.owner);
+const names = list => Object.fromEntries((list || []).filter(x => x.id && x.name).map(x => [x.id, x.name]));
+function linkOwners() {
+  S.people.forEach(p => { if (!p.id) p.id = newId(); });
+  S.calendars.forEach(c => { const p = S.people.find(x => c.person && x.name === c.person); c.owner = p ? p.id : undefined; });
+  savedNames = { fd_hidden: names(S.calendars), fd_filters: names(S.filters) };
+}
+// Calendars switched off and filters picked on this screen are remembered here by name
+function carryPicks() {
+  const now = { fd_hidden: names(S.calendars), fd_filters: names(S.filters) };
+  for (const key of ['fd_hidden', 'fd_filters']) {
+    try {
+      const to = new Map(Object.entries(savedNames[key]).map(([id, was]) => [was, now[key][id]]));
+      const list = JSON.parse(localStorage.getItem(key) || '[]').map(n => to.get(n) || n);
+      if (list.length) localStorage.setItem(key, JSON.stringify(list));
+    } catch (_) {}
+  }
+  savedNames = now;
+}
 
 /* The Family calendar on phones, and the dashboard on other devices. Only there when "host" in config.json lets them in. */
 const phonesHTML = () => {
@@ -260,11 +281,11 @@ const VIEWS = {
     ${links.map(({ c, i }) => `<div class="item">
       <button class="x" type="button" data-del-cal="${i}" aria-label="Remove ${esc(c.name || 'calendar')}">×</button>
       <div class="row" style="margin-right:40px"><label style="margin-top:0">Name<input type="text" data-cal-name="${i}" value="${esc(c.name)}" placeholder="Alex Work" maxlength="40"></label>
-      <label style="margin-top:0">Belongs to<select data-cal-person="${i}"><option value="">No one (shared)</option>${S.people.map(p => `<option ${c.person === p.name ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
+      <label style="margin-top:0">Belongs to<select data-cal-person="${i}"><option value="">No one (shared)</option>${S.people.map(p => `<option value="${esc(p.id)}" ${c.owner === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
       <label>iCal link<input type="url" data-cal-ics="${i}" value="${esc(c.ics || '')}" placeholder="https://calendar.google.com/calendar/ical/..." autocomplete="off" spellcheck="false"></label>
-      ${c.person && personColor(c.person) ? `<div class="msg">Shows in ${esc(c.person)}'s color.</div>` : `<label>Color</label>${swatches(c.color, `data-cal-color="${i}"`)}`}
+      ${owner(c) ? `<div class="msg">Shows in ${esc(owner(c).name)}'s color.</div>` : `<label>Color</label>${swatches(c.color, `data-cal-color="${i}"`)}`}
       <label class="toggle" style="margin-top:14px">Quiet calendar<input type="checkbox" data-cal-quiet="${i}" ${c.quiet ? 'checked' : ''}></label>
-      <div class="quiet-note">Shows lighter and only fills spare room, so it never pushes other events into "+ more". Good for holidays.</div>
+      <div class="quiet-note">Shows lighter and only fills spare room, so it never pushes other events into the +N by the date. Good for holidays.</div>
       <div class="row" style="margin-top:12px"><button class="btn small" type="button" data-test-cal="${i}" style="flex:0 0 auto">Test link</button><div class="msg" id="calMsg${i}" style="margin:0;align-self:center"></div></div>
     </div>`).join('')}
     <div class="row" style="margin-top:16px"><button class="btn" id="addCal" type="button" style="flex:0 0 auto">+ Add a calendar</button>${hasHol ? '' : '<button class="btn ghost" id="addHol" type="button" style="flex:0 0 auto">+ US Holidays</button>'}</div>
@@ -314,8 +335,8 @@ const VIEWS = {
       <div class="item"><b>Who can send to it</b><div style="color:var(--muted);font-size:15px;margin-top:4px">${senders.length ? senders.join('<br>') : 'Add email addresses to people on the People step.'}</div>
         <label>Other allowed addresses (optional)<input type="email" id="emExtra" value="${esc((e.allowed_senders || []).join(', '))}" placeholder="shared@family.com" multiple></label>
         <div style="color:var(--muted);font-size:14px;margin-top:8px">Emails from anyone else are ignored and never show up on the dashboard. Put [Sam] or [Everyone] in the subject to file an event for someone else.</div>
-        <label class="toggle" style="font-size:16px;margin-top:6px">Reply to unknown senders that their email wasn't added<input type="checkbox" id="emBounce" ${e.bounce_unknown_senders === false ? '' : 'checked'}></label>
-        <div style="color:var(--muted);font-size:14px">At most once a day per sender. Newsletters and no-reply addresses never get a reply.</div></div>
+        <label class="toggle" style="font-size:16px;margin-top:6px">Reply to unknown senders that their email wasn't added<input type="checkbox" id="emBounce" ${e.bounce_unknown_senders ? 'checked' : ''}></label>
+        <div style="color:var(--muted);font-size:14px">At most once a day per sender, and 10 a day in total. Newsletters, no-reply addresses and senders the mail service can't confirm never get a reply.</div></div>
       <details><summary>Smarter reading with Claude (optional)</summary>
         <p style="color:var(--muted);font-size:15px;margin:4px 0 8px">The built-in reader handles most emails. For messy ones, Claude can read them instead. Needs an API key from console.anthropic.com; each email costs a fraction of a cent.</p>
         <label class="toggle" style="font-size:16px">Use Claude to read emails<input type="checkbox" id="emClaude" ${e.use_claude ? 'checked' : ''}></label>
@@ -337,6 +358,8 @@ const VIEWS = {
     <div style="color:var(--muted);font-size:15px">For example, a dinner on both your calendar and Sam's shows once, with a dot for each calendar.</div>
     <label class="toggle" style="margin-top:18px">Warn when one person has two events at the same time<input type="checkbox" id="overlapOn" ${S.overlap_warnings === false ? '' : 'checked'}></label>
     <div style="color:var(--muted);font-size:15px">Both events get a small warning mark. Tap one to see what it overlaps with. All-day, quiet and Everyone events don't count.</div>
+    <label class="toggle" style="margin-top:18px">Show private events as Busy<input type="checkbox" id="privateOn" ${S.private_busy === false ? '' : 'checked'}></label>
+    <div style="color:var(--muted);font-size:15px">Events marked private on a linked calendar show without their title, place or notes.</div>
     <label class="toggle" style="margin-top:18px">Weather alerts from the National Weather Service<input type="checkbox" id="alertsOn" ${S.weather_alerts === false ? '' : 'checked'}></label>
     <div style="color:var(--muted);font-size:15px">Warnings and advisories for your area show as a bar above the calendar.</div>
     <label>When nobody touches the screen, go back to this month after
@@ -416,7 +439,7 @@ const VIEWS = {
     <div class="sum">
       ${row('Home', `${esc(S.location.name)} <span style="color:var(--muted)">(${esc(S.timezone || '')})</span>`, 1)}
       ${row('People', S.people.length ? S.people.map(p => `<span class="chip"><i style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join('') : 'No one yet, everything shows as Family', 2)}
-      ${row('Calendars', [S.calendars.find(c => c.source === 'dashboard')].concat(links).map(c => `<span class="chip"><i style="background:${esc(personColor(c.person) || c.color)}"></i>${esc(c.name)}${c.person ? ' (' + esc(c.person) + ')' : ''}</span>`).join(''), 3)}
+      ${row('Calendars', [S.calendars.find(c => c.source === 'dashboard')].concat(links).map(c => `<span class="chip"><i style="background:${esc((owner(c) || c).color)}"></i>${esc(c.name)}${owner(c) ? ' (' + esc(owner(c).name) + ')' : ''}</span>`).join(''), 3)}
       ${row('Filters', S.filters.length ? S.filters.map(f => `<span class="chip">${f.color ? `<i style="background:${esc(f.color)}"></i>` : ''}${esc(f.emoji ? f.emoji + ' ' : '')}${esc(f.name)}</span>`).join('') : 'None', 4)}
       ${row('Email forwarding', e.enabled ? `On, using ${esc(e.username)}` : 'Off', 5)}
       ${row('Screen', `Planes within ${esc(S.flights.radius_miles)} miles. Duplicates ${S.merge_duplicates === false ? 'shown separately' : 'combined'}. Night mode ${S.night_dim.enabled ? ampm(S.night_dim.start) + ' to ' + ampm(S.night_dim.end) : 'off'}.`, 6)}
@@ -467,22 +490,19 @@ function collect() {
   const name = SETTINGS ? section : STEPS[step];
   if (name === 'location' && $('locName')) S.location.name = $('locName').value.trim() || S.location.name;
   if (name === 'people') {
-    const renamed = Object.create(null);
     S.people.forEach((p, i) => {
-      const n = document.querySelector(`[data-person-name="${i}"]`), m = document.querySelector(`[data-person-emails="${i}"]`), was = p.name;
+      const n = document.querySelector(`[data-person-name="${i}"]`), m = document.querySelector(`[data-person-emails="${i}"]`);
       if (n) p.name = n.value.trim();
-      if (was && p.name && p.name !== was) renamed[was] = p.name;
       if (m) p.emails = m.value.split(/[,\s;]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
     });
-    S.calendars.forEach(c => { if (renamed[c.person]) c.person = renamed[c.person]; });  // still theirs under the new name
   }
   if (name === 'calendars') {
     S.calendars.forEach((c, i) => {
       if (c.source === 'dashboard') return;
       const n = document.querySelector(`[data-cal-name="${i}"]`), l = document.querySelector(`[data-cal-ics="${i}"]`), p = document.querySelector(`[data-cal-person="${i}"]`);
-      if (n) c.name = n.value.trim(); if (l) c.ics = l.value.trim(); if (p) c.person = p.value || undefined;
+      if (n) c.name = n.value.trim(); if (l) c.ics = l.value.trim(); if (p) c.owner = p.value || undefined;
       const q = document.querySelector(`[data-cal-quiet="${i}"]`); if (q) c.quiet = q.checked;
-      if (c.person && personColor(c.person)) c.color = personColor(c.person);
+      if (owner(c)) c.color = owner(c).color;
     });
     if ($('wifiOn')) S.wifi_dashboard = $('wifiOn').checked;
     if ($('oldLinkOn')) S.feed_old_link = $('oldLinkOn').checked;
@@ -508,6 +528,7 @@ function collect() {
     S.night_dim.end = $('nEnd').value || S.night_dim.end;
     S.merge_duplicates = $('mergeOn').checked;
     S.overlap_warnings = $('overlapOn').checked;
+    if ($('privateOn')) S.private_busy = $('privateOn').checked;
     if ($('alertsOn')) S.weather_alerts = $('alertsOn').checked;
     if ($('langSel')) S.language = $('langSel').value;
     if ($('idleMin')) S.idle_minutes = +$('idleMin').value;
@@ -654,10 +675,18 @@ function showErr(t) {
 async function saveAll() {
   const r = await api.save(payload());
   if (!r.ok) throw new Error((r.errors || ['Could not save.']).join(' '));
+  if (DEMO) return;
+  try {  // new people, calendars and filters have their ids now
+    const saved = await api.load(), at = (list, x) => (list || []).find(y => y.name === x.name && (!x.ics || y.ics === x.ics));
+    const was = S.calendars.map(owner);
+    for (const kind of ['people', 'calendars', 'filters']) S[kind].forEach(x => { const y = at(saved[kind], x); if (y && y.id) x.id = y.id; });
+    S.calendars.forEach((c, i) => { c.owner = was[i] ? was[i].id : undefined; });
+  } catch (_) {}
+  carryPicks();
 }
 function payload() {
   const b = JSON.parse(JSON.stringify(S));
-  b.calendars.forEach(c => { if (c.person && personColor(c.person)) c.color = personColor(c.person); });
+  b.calendars.forEach(c => { const p = owner(c); c.person = p ? p.name : undefined; if (p) c.color = p.color; delete c.owner; });
   return b;
 }
 
@@ -724,8 +753,8 @@ $('step').addEventListener('click', async e => {
     if (r.timezone) S.timezone = r.timezone;
     draw(); return;
   }
-  if (t.id === 'addPerson') { collect(); S.people.push({ name: '', color: nextColor(), emails: [] }); draw(); const ins = document.querySelectorAll('[data-person-name]'); ins[ins.length - 1].focus(); return; }
-  if (t.dataset.delPerson) { collect(); const gone = S.people.splice(+t.dataset.delPerson, 1)[0]; S.calendars.forEach(c => { if (c.person === gone.name) c.person = undefined; }); draw(); return; }
+  if (t.id === 'addPerson') { collect(); S.people.push({ id: newId(), name: '', color: nextColor(), emails: [] }); draw(); const ins = document.querySelectorAll('[data-person-name]'); ins[ins.length - 1].focus(); return; }
+  if (t.dataset.delPerson) { collect(); const gone = S.people.splice(+t.dataset.delPerson, 1)[0]; S.calendars.forEach(c => { if (c.owner === gone.id) c.owner = undefined; }); draw(); return; }
   if (t.dataset.personColor) { collect(); S.people[+t.dataset.personColor].color = t.dataset.color; draw(); return; }
   if (t.id === 'addCal') { collect(); S.calendars.push({ name: '', color: PALETTE[(S.calendars.length + 3) % PALETTE.length], ics: '' }); draw(); const ins = document.querySelectorAll('[data-cal-name]'); ins[ins.length - 1].focus(); return; }
   if (t.id === 'addHol') { collect(); S.calendars.push({ name: 'US Holidays', color: '#e0913a', ics: HOLIDAYS }); draw(); return; }
@@ -820,6 +849,7 @@ loadSettings().then(cfg => {
   S.email_inbox.app_password = ''; S.email_inbox.anthropic_api_key = '';
   S.flights = Object.assign({ radius_miles: 10 }, S.flights || {});
   S.night_dim = Object.assign({ enabled: true, start: '22:30', end: '06:30' }, S.night_dim || {});
+  linkOwners();
   if (!S.timezone) S.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   S.calendars = S.calendars.filter(c => c.source === 'dashboard' || c.ics);
   $('demoTag').hidden = !DEMO;

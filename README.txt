@@ -65,14 +65,18 @@ an optional person it belongs to. Each needs its private iCal link:
   iCloud     Calendar app > share icon by the calendar > Public Calendar >
              copy the link (webcal:// links work as-is)
 Keep these links private: anyone with one can read that calendar.
-Calendars refresh every few minutes; the Refresh button gets changes now.
+Calendars refresh every few minutes; the Refresh button (at the end of the
+filter row) gets changes now. Events marked private show as Busy (Settings,
+Screen to turn off).
 Mark a calendar Quiet (good for holidays) and its events show lighter and
-never push other events into "+ more".
+never push other events into the +N by the date.
 
 The Family calendar is kept by the dashboard itself. Tap + Add to add to
 it, and tap a Family event to change who it's for or delete it. To see it
-on your phones, set "host" to "0.0.0.0" in config.json, restart, and
-subscribe to http://<tablet's address>:8765/family.ics (home Wi-Fi only).
+on your phones, set "host" to "0.0.0.0" in config.json and restart. Settings,
+Calendars then shows a link to subscribe to on each phone (home Wi-Fi only).
+Keep it private: it holds a key. Other devices can't open the dashboard
+itself unless you turn that on in the same place.
 
 
 PEOPLE AND EMAIL
@@ -89,16 +93,19 @@ Set it up in Settings, Email:
   4. Enter the address and the 16-letter password in Settings, Email.
 Who it's for: the person who forwarded it, unless the subject has a tag
 like [Sam], @Sam or #Sam. [Everyone], [Both], [Family] and [All] mean
-everyone. Only people's addresses and "other allowed senders" are read;
-everyone else is ignored and gets one automatic reply a day (turn off in
-Settings, Email). Newsletters and no-reply senders never get a reply.
+everyone. Only people's addresses and "other allowed senders" are read,
+and only when the mail service confirms the sender. Everyone else is ignored
+and never read. An automatic reply can be turned on in Settings, Email (at
+most 10 a day). Newsletters and no-reply senders never get one.
+Forward an updated or cancelled invite and the event changes or goes away.
 It reads calendar invites exactly, and finds dates in plain text such as
 "Saturday, December 19th from 6-10pm", "12/22 at 10:15am", "Jan 15-17" or
 "next Tuesday at 6". Optional: turn on Claude in Settings, Email for messy
 emails (needs an Anthropic API key; a fraction of a cent per email).
 
 The Inbox button shows a red number when an email needs a decision: who it
-is for (no tag), or no date found (tap Add it myself).
+is for (no tag), no date found (tap Add it myself), or a sender the mail
+service couldn't confirm.
 Testing without email: drop a .eml file (or a .txt with the subject on the
 first line) into the inbox_drop folder.
 
@@ -129,8 +136,9 @@ Snap back       After a few minutes untouched, the screen returns to this
 Full screen     Tap the background of a side card to fill the screen with
                 it. Tap the X or outside it to go back; it also goes back
                 by itself after 2 minutes.
-Card colors     Tap the paint button then a card, or hold a card, to set its
-                color. Every color row has a rainbow button for any color.
+Card colors     Tap the paint button (end of the filter row) then a card, or
+                hold a card, to set its color. Every color row has a rainbow
+                button for any color.
 Light or dark   Follows the tablet's own setting.
 
 
@@ -140,8 +148,11 @@ Hold any card on the left to pick what that spot shows: Clock, Weather,
 Flights, Up next, Countdown, Family note, Meal plan, Lights or World clock.
 Picking one that's already showing swaps the two.
 Weather    Scroll the hourly strip; tap for the 7-day forecast and details.
+           Data from Open-Meteo.com.
 Flights    The nearest 10 planes. Tap one for its route map, altitude,
-           speed and a photo. Uses free public feeds; nothing to set up.
+           speed and a photo. Uses free public feeds (adsb.fi, adsb.lol,
+           airplanes.live), only while the card is on the board and the
+           screen is awake; nothing to set up.
            With your own ADS-B receiver, set "source": "local" and
            "local_url" under "flights" in config.json.
 Countdown  To a date, or to the next event in a filter. Or tap any event
@@ -205,7 +216,8 @@ Updates   The dashboard checks GitHub once a day
           update.
           Older versions are in the builds folder on GitHub. Offline? Put a
           zip in Downloads and tap Install update; the highest version is
-          used.
+          used. It never installs by itself, and Settings says whether it
+          was checked against GitHub.
 Backups   Every night after 3 AM your settings, Family calendar, widgets
           and on-screen changes are backed up; three weeks are kept. Back
           up now and Restore are in Settings, Updates and backups. If a
@@ -241,14 +253,19 @@ written.
 Calendars are saved on the device each time they download, so they keep
 showing if the internet drops ("Offline, showing calendars saved at ...").
 The last forecast is kept for 12 hours. The font (Figtree, SIL Open Font
-License) is part of the app, in css/fonts.css.
+License) is part of the app, in css/fonts.css, and so is the map for planes
+(Leaflet, BSD license, in js/leaflet.js).
 
 
 PRIVACY
 -------
 config.json holds your private calendar links and the email app password,
-and so does a settings file you export. Don't share them. The dashboard
-only listens on this device unless you change "host", and the browser can't
-download config.json or the Family calendar file from it. Other websites
-can't reach it either. If you open the dashboard by a name of your own,
-like dash.example.com, add that name to config.json:  "allowed_hosts": ["dash.example.com"]
+and so does a settings file you export. Don't share them. The dashboard only
+opens on this device. With "host" changed, other devices get only the Family
+calendar, with the key in its link, unless you turn on "Other devices on your
+Wi-Fi can open the dashboard" in Settings, Calendars. A proxy on this device,
+like tailscale serve, counts as another device. Settings opens only here,
+unless config.json has "allow_remote_setup": true. Other websites can't read
+or change anything. Flight feeds get your position rounded to about half a
+mile. To open the dashboard by a name of your own, add it to config.json:
+"allowed_hosts": ["dash.example.com"]  and turn on the same switch.

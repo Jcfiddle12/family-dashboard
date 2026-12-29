@@ -1,7 +1,7 @@
 /* Family Dashboard: Inbox panel, entry keys, duplicates and on-screen changes */
 "use strict";
 /* ---------- Inbox panel: emails that need a look, and people & senders ---------- */
-var NEEDS_LOOK=["review","no-date"];
+var NEEDS_LOOK=["review","no-date","unverified"];
 var drawerTab="look",peopleData=null,peopleSaved=null,peopleMsg="";
 var SWATCHES=["#4f8cff","#e0569b","#2bb673","#e0913a","#8b6cf0","#1a9c9c","#c2412d","#64748b"];
 function cleanSubj(s){return String(s||"").replace(/\[[^\]]*\]|[@#][A-Za-z]+/g,"").replace(/^\s*((fwd?|fw|re)\s*:\s*)+/i,"").replace(/\s{2,}/g," ").trim()||"(no subject)"}
@@ -16,7 +16,7 @@ function renderDrawer(){
 }
 function lookHTML(){
   var items=inboxLog.filter(function(l){return NEEDS_LOOK.indexOf(l.status)>=0});
-  if(!items.length)return '<div class="caught"><b>All caught up</b>Emails that need a decision show up here: ones without a [Name] tag, and ones where no date was found.</div>';
+  if(!items.length)return '<div class="caught"><b>All caught up</b>Emails that need a decision show up here: ones without a [Name] tag, ones where no date was found, and ones that may not be from who they say.</div>';
   return items.map(function(it){
     var head='<h3>'+esc(cleanSubj(it.subject))+'</h3><div class="meta">From '+esc(it.from||"unknown")+', '+ago(it.time)+'</div>';
     var prev=it.preview?'<div class="prev">'+esc(it.preview)+'</div>':"";
@@ -26,7 +26,9 @@ function lookHTML(){
         '<div class="picks" data-assign="'+esc(it.id)+'">'+whoList().map(function(p){return '<button type="button" data-who-assign="'+esc(p.name)+'" aria-pressed="'+(p.name===it.person)+'"><i style="background:'+esc(p.color)+'"></i>'+esc(p.name)+'</button>'}).join("")+'</div>'+prev+
         (whoList().some(function(p){return p.name===it.person})?'<div class="acts"><button class="btn" data-keep="'+esc(it.id)+'" data-person="'+esc(it.person)+'">Keep as '+esc(it.person)+'</button></div>':'')+'</div>';
     }
-    return '<div class="it"><span class="tag nod">No date found</span>'+head+'<div class="why">Nothing was added. Add it yourself, or dismiss it.</div>'+prev+
+    var un=it.status==="unverified";
+    return '<div class="it"><span class="tag nod">'+(un?"Sender not confirmed":"No date found")+'</span>'+head+'<div class="why">'+
+      (un?"It claims to be from this address, but the mail service couldn't confirm that, so nothing was added. If you know it's real, add it yourself.":"Nothing was added. Add it yourself, or dismiss it.")+'</div>'+prev+
       '<div class="acts"><button class="btn primary" data-addit="'+esc(it.id)+'">Add it myself</button><button class="btn" data-dismiss="'+esc(it.id)+'">Dismiss</button></div></div>';
   }).join("")+'<div class="dr-note">Tip: add [Sam], [Alex] or [Everyone] to the subject when forwarding and the email skips this list.</div>';
 }
@@ -49,7 +51,7 @@ function peopleHTML(){
   '<div class="sec">Other allowed senders</div><div class="dr-note" style="margin-top:0">Addresses that can send events but aren\'t a person here, like a shared family inbox. Events from them go to Everyone unless tagged.</div>'+
   '<div class="mails">'+peopleData.allowed_senders.map(function(m,j){return '<span class="mail">'+esc(m)+'<button type="button" data-rmsender="'+j+'" aria-label="Remove '+esc(m)+'">×</button></span>'}).join("")+'</div>'+
   '<form class="addrow" id="addSenderForm"><input type="email" placeholder="someone@example.com" aria-label="Add an allowed sender" autocomplete="off"><button class="btn" type="submit">Allow</button></form>'+
-  '<div class="dr-note">Anyone not listed here is ignored and gets an automatic reply that their email wasn\'t added.</div>'+
+  '<div class="dr-note">Anyone not listed here is ignored.</div>'+
   (peopleMsg?'<div class="dr-note" style="font-weight:600;color:var(--ink)">'+esc(peopleMsg)+'</div>':"");
   return html;
 }
@@ -119,7 +121,8 @@ function mergeDuplicates(list){
   var byKey={},out=[];
   list.forEach(function(o){
     var k1=o.uid?"u|"+o.uid+"|"+(+o.s):null;
-    var k2="t|"+normTitle(o.title)+"|"+(o.allDay?1:0)+"|"+(+o.s)+"|"+(+o.e);
+    // private events all have the same title here, so only the same uid makes them one event
+    var k2=o.private?"p|"+o.key:"t|"+normTitle(o.title)+"|"+(o.allDay?1:0)+"|"+(+o.s)+"|"+(+o.e);
     var hit=(k1&&byKey[k1])||byKey[k2];
     if(hit&&hit.cals.every(function(c){return c.name!==o.calendar})){
       hit.cals.push({name:o.calendar,color:o.calColor});

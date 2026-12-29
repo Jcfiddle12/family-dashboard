@@ -78,3 +78,11 @@ Nothing to do by hand. The dashboard checks GitHub once a day and puts an orange
 ## Other devices
 
 Raspberry Pi and Windows PC setup are in `README.txt` inside the zip.
+
+## Working on it
+
+Run every check (code, server, browser and Spanish texts) before a release:
+
+```
+python3 tests/run_all.py
+```

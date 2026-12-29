@@ -266,7 +266,7 @@ class Email(Case):
         with mock.patch.object(self.s.imaplib, "IMAP4_SSL") as ssl:
             ssl.return_value.search.return_value = ("OK", [b""])
             self.s.check_imap({"email_inbox": {"enabled": True, "username": "a@example.com", "app_password": "x", "imap_host": "mail.example.com"}})
-            self.assertEqual(ssl.call_args, mock.call("mail.example.com", 993, timeout=30))
+            self.assertEqual(ssl.call_args, mock.call("mail.example.com", 993, ssl_context=mock.ANY, timeout=30))
 
     def loops(self, n):
         """Runs the inbox worker's loop n times."""
@@ -705,6 +705,11 @@ class WhatsNew(Case):
         self.assertFalse(s.whats_new())
 
 
+def without_ids(cfg):
+    """The settings without the ids 1.4.3 gives everyone and everything."""
+    return dict(cfg, **{kind: [{k: v for k, v in x.items() if k != "id"} for x in cfg[kind]] for kind in ("people", "calendars", "filters") if kind in cfg})
+
+
 class Running(unittest.TestCase):
     """A real dashboard, started and restarted the way the tablet does it."""
 
@@ -782,7 +787,8 @@ class Running(unittest.TestCase):
     def check_kept(self):
         cfg = get(self.app, "config.json")
         self.assertRegex(cfg.pop("feed_key"), r"^[\w-]{20,}$")  # made at the first start, for the phones' link
-        self.assertEqual(cfg, self.cfg)
+        self.assertEqual(without_ids(cfg), self.cfg)
+        self.assertEqual(len({x["id"] for kind in ("people", "calendars", "filters") for x in cfg[kind]}), 5)
         for name, data in DATA.items():
             self.assertEqual(get(self.app, name), data, name)
         self.assertEqual([p["name"] for p in self.call("GET", "/api/people")[1]["people"]], ["Alex", "Sam"])

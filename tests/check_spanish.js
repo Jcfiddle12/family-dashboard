@@ -18,7 +18,7 @@ const OK_AS_IS = new Set([
   'Family', 'US Holidays', 'Alex', 'Sam', 'Alex Work', 'Sample calendar', 'Living room', 'Kitchen', 'Bedroom', 'Downstairs', 'Room', 'Zone',
   'Austin, Texas, US', 'Austin, Texas', 'Round Rock, Texas, US', 'Round Rock, Texas', 'Austin, Minnesota, US', 'Austin, Minnesota',
 ]);
-const SKIP_FILES = ['i18n.js', 'qrcode.js', 'notes.js', 'demo.js'];  // the translations, a library, patch notes and sample data
+const SKIP_FILES = ['i18n.js', 'qrcode.js', 'leaflet.js', 'notes.js', 'demo.js'];  // the translations, two libraries, patch notes and sample data
 
 /* the real translator, set to Spanish */
 const box = vm.createContext({ document: { documentElement: {}, title: '', body: null }, window: {}, NodeFilter: {} });

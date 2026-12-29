@@ -19,7 +19,7 @@ from datetime import datetime
 from unittest import mock
 
 import test_server as base  # not "from": unittest would run its tests twice
-from test_server import DATA, REPO, SETUP, VERSION, build, get, put
+from test_server import DATA, REPO, SETUP, VERSION, build, get, put, without_ids
 
 ELSEWHERE = "127.0.0.2"  # stands in for another device: not one of the addresses this device uses for itself
 OPEN = dict(SETUP, host="0.0.0.0", feed_key="the-right-key-0123456789")
@@ -620,9 +620,9 @@ class Private(Web):
         self.assertEqual(errors, [])
         self.assertEqual([c["ics"] for c in cfg["calendars"][1:]], ["https://example.com/Alex/Private.ics", "webcal://example.com/A.ics", "https://example.com/B.ics"])
         self.assertEqual(cfg["update_url"], "https://example.com/M.json")
-        with mock.patch.object(self.s, "http_get", return_value=b"BEGIN:VCALENDAR") as fetch:  # one saved like that before
-            self.s._download_ics("Webcal://example.com/A.ics")
-        self.assertEqual(fetch.call_args[0][0], "https://example.com/A.ics")
+        with mock.patch.object(self.s.urllib.request, "urlopen", side_effect=OSError("stop")) as fetch:  # one saved like that before
+            self.assertRaises(OSError, self.s._download_ics, "Webcal://example.com/A.ics")
+        self.assertEqual(fetch.call_args[0][0].full_url, "https://example.com/A.ics")
 
     def test_errors_do_not_show_private_links(self):
         secret = "private-0123456789abcdef0123"
@@ -713,7 +713,7 @@ class RealStart(unittest.TestCase):
         os.chmod(os.path.join(self.app, "config.json"), 0o644)
         self.run_app()
         cfg = get(self.app, "config.json")
-        self.assertEqual(dict(before, feed_key=cfg["feed_key"]), cfg)  # nothing else is new
+        self.assertEqual(dict(before, feed_key=cfg["feed_key"]), without_ids(cfg))  # nothing else is new
         self.assertEqual(get(self.app, "config.backup.json"), cfg)
         view = self.call("GET", "/api/setup")[1]
         self.assertNotIn("network", view)
@@ -761,7 +761,7 @@ class RealStart(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/update", {}), (200, {"ok": True, "version": "9.9.9"}))
         self.wait_for("9.9.9")
         cfg = get(self.app, "config.json")
-        self.assertEqual(cfg, dict(self.cfg, feed_key=cfg["feed_key"], feed_old_link=True))
+        self.assertEqual(without_ids(cfg), dict(self.cfg, feed_key=cfg["feed_key"], feed_old_link=True))
         self.assertEqual({n: get(self.app, n) for n in DATA}, DATA)
         self.assertEqual(ask(self.port, "GET", "/family.ics", headers=host, source=ELSEWHERE)[0], 200)
         self.assertEqual(ask(self.port, "GET", "/api/config", headers=host, source=ELSEWHERE)[0], 403)

@@ -120,6 +120,50 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
         assert.deepStrictEqual(p.errors, []);
       } finally { app.kill(); }
     }),
+    test('new names in Settings: two people trade names, and this screen keeps its choices', async () => {
+      const own = path.join(dir, 'names'); fs.mkdirSync(own);
+      for (const f of ['server.py', 'index.html', 'setup.html', 'js', 'css']) fs.cpSync(path.join(REPO, f), path.join(own, f), { recursive: true });
+      const at = await new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const n = s.address().port; s.close(() => r(n)); }); });
+      const link = n => `http://127.0.0.1:1/${n}.ics`, person = (name, color) => ({ name, color, emails: [] });
+      fs.writeFileSync(path.join(own, 'config.json'), JSON.stringify(Object.assign({}, cfg, { port: at, people: [person('Alex', '#4f8cff'), person('Sam', '#e0569b')], filters: [{ name: 'Trips', color: '', emoji: '' }],
+        calendars: cfg.calendars.concat({ name: 'Work', color: '#4f8cff', ics: link('work'), person: 'Alex' }, { name: 'School', color: '#e0569b', ics: link('school'), person: 'Sam' }) })));
+      const app = spawn('python3', ['server.py', '--no-browser'], { cwd: own, stdio: 'ignore' }), url = `http://localhost:${at}`;
+      try {
+        for (let i = 0; i < 100; i++) { try { await fetch(url + '/api/config'); break; } catch (_) { await new Promise(r => setTimeout(r, 100)); } }
+        const p = await open(p => p.route(u => u.origin === url, r => r.continue()));
+        const saved = () => JSON.parse(fs.readFileSync(path.join(own, 'config.json'), 'utf8')), ids = saved().people.map(x => x.id);
+        const save = async () => { await p.click('#next'); await p.waitForFunction(() => !document.getElementById('next').disabled && document.querySelector('.saved')); return saved(); };
+        await p.goto(url + '/setup?settings&section=people'); await p.waitForSelector('[data-person-name="1"]');
+        await p.evaluate(() => { localStorage.setItem('fd_hidden', '["School","Gone"]'); localStorage.setItem('fd_filters', '["Trips"]'); });
+        await p.fill('[data-person-name="0"]', 'Sam'); await p.click('[data-person-color="0"][data-color="#2bb673"]');  // reads the page while both are called Sam
+        await p.fill('[data-person-name="1"]', 'Alex');
+        let c = await save();
+        assert.deepStrictEqual([c.people.map(x => x.name), c.people.map(x => x.id), c.calendars.map(x => x.person)], [['Sam', 'Alex'], ids, [undefined, 'Sam', 'Alex']]);
+        await p.click('#addPerson'); await p.fill('[data-person-name="2"]', 'Pat'); c = await save();
+        const pat = c.people[2].id; assert.match(pat, /^[0-9a-f]{8}$/);
+        await p.fill('[data-person-name="2"]', 'Chris'); c = await save();  // renamed on the page that added them
+        assert.deepStrictEqual([c.people[2].name, c.people[2].id], ['Chris', pat]);
+        await p.click('[data-sec=calendars]'); assert.strictEqual(await p.$eval('[data-cal-person="1"]', e => e.selectedOptions[0].text), 'Sam');
+        await p.fill('[data-cal-name="2"]', 'Lincoln'); await p.click('[data-sec=filters]'); await p.fill('[data-filter-name="0"]', 'Travel');
+        await p.click('[data-sec=screen]'); await p.uncheck('#privateOn'); c = await save();
+        assert.deepStrictEqual([c.calendars.map(x => x.name), c.filters.map(x => x.name), c.private_busy, 'owner' in c.calendars[1]], [['Family', 'Work', 'Lincoln'], ['Travel'], false, false]);
+        assert.deepStrictEqual(await p.evaluate(() => [localStorage.getItem('fd_hidden'), localStorage.getItem('fd_filters')]), ['["Lincoln","Gone"]', '["Travel"]']);
+        assert.deepStrictEqual(p.errors, []);
+      } finally { app.kill(); }
+    }),
+    test('an email that may not be from who it says waits in the Inbox', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
+      await p.evaluate(() => { api.inbox = () => Promise.resolve({ log: [{ id: 'aaaaaa', time: new Date().toISOString(), from: 'alex@example.com', subject: 'Dentist <b>January 12</b>', status: 'unverified', person: 'Alex', added: [], preview: '' }] }); return loadInbox(); });
+      assert.strictEqual(await p.innerText('#inboxCount'), '1');
+      await p.click('#inboxBtn');
+      assert.match(await p.innerText('#drBody'), /Sender not confirmed[^]*Dentist <b>January 12<\/b>[^]*From alex@example\.com[^]*couldn't confirm that, so nothing was added\.[^]*Add it myself[^]*Dismiss/i);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'unconfirmed.png') });
+      await p.click('[data-addit]'); assert.strictEqual(await p.inputValue('#fTitle'), 'Dentist <b>January 12</b>');
+      // private events all have the same title, so only their number says which ones are the same
+      const merged = await p.evaluate(() => buildEvents([['a', 'Work'], ['b', 'School'], ['a', 'School']].map(([uid, calendar]) => ({ uid, calendar, title: 'Busy', private: true, allDay: false, start: '2027-01-05T09:00:00', end: '2027-01-05T10:00:00', color: '#111111' }))).map(e => e.cals.length));
+      assert.deepStrictEqual(merged, [2, 1]);
+      assert.deepStrictEqual(p.errors, []);
+    }),
     ...['/', '/setup?settings'].map(url => test('without internet it opens right away, in its own font ' + url, async () => {
       const outside = [], p = await open(p => p.route(u => u.origin !== HOME, r => { outside.push(r.request().url()); })); // never answers
       const began = Date.now(); await p.goto(HOME + url, { waitUntil: 'commit' });

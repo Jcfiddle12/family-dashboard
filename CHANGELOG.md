@@ -2,7 +2,32 @@
 
 Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
 
-## 1.4.2 (Dev, Dec 27, 2026)
+## 1.4.3 (Dev, Jan 3, 2027)
+A safety and fixes build. Nothing you have set up changes.
+
+- The dashboard now only opens on its own device. If you also open it on a phone, laptop or second screen, turn that on once in Settings, Calendars: "Other devices on your Wi-Fi can open the dashboard".
+- The Family calendar link for phones now has a private key in it. Settings, Calendars shows the new link. Phones that already follow the calendar keep working until you turn the old link off there.
+- The month shows about twice as many events when it's busy, and no label is cut off. What doesn't fit is a small +N by the date; tap it to open the day. Card colors and Refresh moved to the end of the filter row.
+- Private events on linked calendars show as Busy. Turn it off in Settings, Screen.
+- Emails are only read when your mail service confirms who sent them. The others wait in the Inbox. Mail connections are checked too, and nobody else's emails are opened.
+- Automatic replies to unknown senders are off for new setups. If you have them on, there are at most 10 a day.
+- Forwarding an updated invite changes the event instead of adding a second one, and a cancelled invite removes it. An email is never added twice, or lost when saving fails.
+- Dates in emails are read better: time zones, evenings past midnight, due dates and nicely designed emails.
+- Calendars keep their events when a link answers with an error page or half a file, and the health light says so.
+- Renaming a person, calendar or filter keeps their events, colors, hidden events and filters.
+- Large calendars open much faster.
+- Planes are only looked up while the Flights card is on the board and the screen is awake. Flight feeds and the forecast get a rounded location, not your exact address.
+- Updates are checked more strictly, and a zip in Downloads never installs by itself. If the storage fills up during an update, your version stays.
+- Other websites open in the same browser can't reach the dashboard at all. The map for planes is part of the app now.
+- Anything you open from a full screen card comes up in front of it.
+- If something can't be saved, the dashboard says so and keeps what you typed.
+- The Lights card says when it's checking or can't reach the bridge. It no longer asks you to connect a bridge you already have.
+- Changing an event's start time moves its end time too. Events over several days show the day they end.
+- A slow connection no longer puts another month's events on the month you're looking at.
+- Smaller and upright screens fit. The health light pulses a few times, then stays still.
+- More of the dashboard is in Spanish.
+
+## 1.4.2 (Live, Dec 28, 2026; Dev, Dec 27, 2026)
 - Overlap warnings: when one person has two events at the same time, both get a small warning mark, and tapping one shows what it overlaps with. All-day, quiet and Everyone events don't count. Turn it off in Settings, Screen.
 - Settings keeps everything you change. On the Home, People, Calendars, Filters, Email and Screen pages, Save changes used to say Saved without keeping what you had typed or switched. If something you changed there went missing, please set it once more. This fixes the report in issue 1 (settings gone after an update).
 - Export and import settings: everything you have set up in one file, to move to another device or keep a copy. In Settings, Updates and backups, and on the first page of setup on a new device. Keep the file private; it holds your calendar links and the email app password.
@@ -41,7 +66,7 @@ Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` 
 ## 1.5 (retired)
 - Published briefly as the start of the Dev channel. Its changes are in 1.4.1.
 
-## 1.4 (Live)
+## 1.4
 - Updates now come from GitHub. The dashboard checks once a day and puts an orange dot on the Settings gear when a new version is out.
 - Update channel in Settings: Live (stable) or Dev (newest features). Dev also takes a Live build if it is newer.
 - Switch to Live: moving from Dev back to Live reinstalls the stable version and keeps your data.

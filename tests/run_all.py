@@ -41,7 +41,7 @@ def browser_tests():
     if NODE and subprocess.run([NODE, "-e", "require('playwright')"], cwd=os.path.join(REPO, "tests"), capture_output=True).returncode:
         print("Playwright is missing. Install it with:  npm install playwright && npx playwright install chromium")
         return False
-    return node(os.path.join("tests", "test_browser.js"))
+    return all([node(os.path.join("tests", f)) for f in ("test_browser.js", "test_browser_security.js")])
 
 
 CHECKS = [
