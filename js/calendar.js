@@ -7,9 +7,17 @@ function visibleRange(){
 }
 // how many weeks a month touches: 4, 5 or 6
 function monthWeeks(first){return Math.ceil((first.getDay()+new Date(first.getFullYear(),first.getMonth()+1,0).getDate())/7)}
+var evAsked=0,evShown=0;
+/* resolves to true when the new events are on screen, false when they couldn't be had */
 function loadEvents(force){
-  var r=visibleRange();
+  var r=visibleRange(),n=++evAsked;
+  function onScreen(){var now=visibleRange();return +now[0]===+r[0]&&+now[1]===+r[1]}
   return Promise.all([api.events(r[0],r[1],force===true),api.overrides().catch(function(){return {overrides:overrides}})]).then(function(res){
+    // a slow answer for a month or day that isn't on screen any more must not replace what is,
+    // and one that was asked for earlier must not undo a newer one (Refresh answers late but is always fresh)
+    if(!onScreen())return force===true?loadEvents():null;
+    if(n<evShown&&force!==true)return null;
+    evShown=Math.max(evShown,n);
     var d=res[0];overrides=res[1].overrides||{};applyCardColors();
     events=buildEvents(d.events);
     loadUpNext();loadCountdownEvents();renderWidgets();
@@ -17,8 +25,8 @@ function loadEvents(force){
     syncStatus.cal=(d.errors&&d.errors.length)?"Couldn't load "+d.errors.map(function(x){return String(x).split(":")[0]}).join(", ")
       :st.length?"Offline, showing calendars saved at "+fmtTime(new Date(st.map(function(x){return x.saved}).sort()[0]))
       :"Updated "+fmtTime(new Date());
-    setStatus();render();
-  }).catch(function(e){syncStatus.cal="Calendar offline";setStatus();render()});
+    setStatus();render();return true;
+  }).catch(function(e){if(!onScreen())return null;syncStatus.cal="Calendar offline";setStatus();render();return false});
 }
 function eventsOn(day){
   var ds=startOfDay(day),de=addDays(ds,1);
@@ -207,7 +215,9 @@ function showEvent(ev){
     var last=addDays(ev.e,-1);
     when=DOWL[ev.s.getDay()]+", "+MONTHS[ev.s.getMonth()]+" "+ev.s.getDate()+(sameDay(ev.s,last)?"":" to "+MONTHS[last.getMonth()]+" "+last.getDate())+" (all day)";
   }else{
-    when=DOWL[ev.s.getDay()]+", "+MONTHS[ev.s.getMonth()]+" "+ev.s.getDate()+", "+fmtTime(ev.s)+(+ev.e>+ev.s?" to "+fmtTime(ev.e):"");
+    // midnight still belongs to the evening before
+    var endDay=sameDay(ev.s,new Date(ev.e-1))||+ev.e<=+ev.s?"":DOWL[ev.e.getDay()]+", "+MONTHS[ev.e.getMonth()]+" "+ev.e.getDate()+", ";
+    when=DOWL[ev.s.getDay()]+", "+MONTHS[ev.s.getMonth()]+" "+ev.s.getDate()+", "+fmtTime(ev.s)+(+ev.e>+ev.s?" to "+endDay+fmtTime(ev.e):"");
   }
   openSheet('<h2 id="evTitle">'+esc(dispTitle(ev))+'</h2>'+
     '<div class="row"><span class="k">When</span><span>'+esc(when)+'</span></div>'+clashRow(ev)+
@@ -245,6 +255,13 @@ function showAdd(prefill){
     '<div class="err" id="fErr"></div></form>',
     '<div class="actions"><button class="btn" id="closeSheet">Cancel</button><button class="btn primary" id="saveEv">Save</button></div>');
   $("fAll").onchange=function(){$("fTimes").style.display=this.checked?"none":""};
+  // moving the start moves the end along, so the event keeps its length
+  var len=60;
+  $("fEnd").oninput=function(){if(this.value&&$("fStart").value)len=(minutesOf(this.value)-minutesOf($("fStart").value)+1440)%1440};
+  $("fStart").oninput=function(){
+    if(!this.value)return;var m=(minutesOf(this.value)+len)%1440;
+    $("fEnd").value=String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
+  };
   setTimeout(function(){try{$("fTitle").focus()}catch(e){}},50);
 }
 function saveAdd(){
@@ -257,7 +274,10 @@ function saveAdd(){
   if(all){body.start=day;body.end=ymd(addDays(d,1))}
   else{
     var s=new Date(d),e=new Date(d),a=$("fStart").value.split(":"),b=$("fEnd").value.split(":");
-    s.setHours(+a[0],+a[1]);e.setHours(+b[0],+b[1]);if(e<=s)e=new Date(s.getTime()+3600000);
+    s.setHours(+a[0],+a[1]);e.setHours(+b[0],+b[1]);
+    // an end before the start is after midnight (a party from 9 PM to 1 AM); over 12 hours it's more likely a slip, so one hour
+    if(e<=s)e.setDate(e.getDate()+1);
+    if(e-s>12*36e5&&e.getDate()!==s.getDate())e=new Date(s.getTime()+3600000);
     body.start=localIso(s);body.end=localIso(e);
   }
   $("saveEv").disabled=true;

@@ -376,6 +376,99 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       assert.strictEqual(await p.isVisible('#modal'), false); assert.strictEqual(await p.evaluate(() => added), 1);
       assert.deepStrictEqual(p.errors, []);
     }),
+    test('a slow answer for another month never replaces the month on screen', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      await p.evaluate(() => {
+        window.held = [];
+        api.events = (s, e, force) => new Promise((ok, no) => held.push({ force, month: s.getMonth(), ok: title => ok({ events: [{ uid: title, title, start: ymd(addDays(s, 9)), end: ymd(addDays(s, 10)), allDay: true, calendar: 'Family', color: '#2bb673' }], errors: [] }), no: () => no(new Error('x')) }));
+        view = 'month'; anchor = new Date(2027, 2, 1); render(); loadEvents(); go(1); window.asks = held.slice(); held.length = 0;
+      });
+      const titles = () => p.evaluate(() => new Promise(r => setTimeout(() => r(events.map(e => e.title).join()), 30)));
+      await p.evaluate(() => asks.filter(a => a.month === 1 || a.month === 2)[1].ok('April')); assert.strictEqual(await titles(), 'April');  // both grids start in the month before
+      await p.evaluate(() => asks[0].ok('March')); assert.strictEqual(await titles(), 'April');
+      // the same month asked for twice: the later question wins, whichever answer comes first
+      await p.evaluate(() => { held.length = 0; loadEvents(); loadEvents(); held[1].ok('new'); }); assert.strictEqual(await titles(), 'new');
+      await p.evaluate(() => held[0].ok('old')); assert.strictEqual(await titles(), 'new');
+      // a failed old question doesn't call this month offline, and a slow Refresh still brings its fresh events
+      await p.evaluate(() => { held.length = 0; loadEvents(); go(1); held[0].no(); held[1].ok('May'); }); assert.strictEqual(await titles(), 'May');
+      assert.doesNotMatch(await p.innerText('#status'), /offline/);
+      await p.evaluate(() => { held.length = 0; loadEvents(true); loadEvents(); held[1].ok('cached'); }); assert.strictEqual(await titles(), 'cached');
+      await p.evaluate(() => held[0].ok('fresh')); assert.strictEqual(await titles(), 'fresh');
+      await p.evaluate(() => { held.length = 0; loadEvents(true); go(-1); held[1].ok('cached'); held[0].ok('May again'); }); await titles();
+      await p.evaluate(() => held.pop().ok('April, fresh')); assert.strictEqual(await titles(), 'April, fresh', 'moving on during a Refresh gets this month fresh too');
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('planes and lights are only asked for while someone can see them, and the forecast gets a rounded place', async () => {
+      const asked = [], sent = []; let layout = ['clock', 'weather', 'note'], hour = '2027-03-10T12:00:00';
+      const p = await open(async p => {
+        await p.clock.install({ time: new Date(hour) });
+        await p.route(HOME + '/api/flights', r => { asked.push('planes'); return r.fulfill({ json: { total: 1, home: { lat: 30, lon: -97 }, flights: [{ hex: 'abc123', callsign: 'TEST1', dist: 2, dir: 'N', alt: 5000 }] } }); });
+        await p.route(HOME + '/api/hue', r => { asked.push('lights'); return r.fulfill({ json: { paired: false } }); });
+        await p.route(HOME + '/api/board', r => r.request().method() === 'GET' ? r.fulfill({ json: { board: { layout, note: { text: '' } } } }) : r.fulfill({ json: { board: Object.assign({ note: {} }, r.request().postDataJSON()) } }));
+        await p.route(HOME + '/api/config', async r => r.fulfill({ json: Object.assign(await (await r.fetch()).json(), { whats_new: false, language: 'en', location: { name: 'Austin, TX', lat: 30.26715, lon: -97.74306 }, night_dim: { enabled: true, start: '22:00', end: '06:00', blackout: true } }) }));
+        await p.route(u => /open-meteo/.test(u.host), r => { sent.push(new URL(r.request().url()).searchParams); return r.abort(); });
+      });
+      const during = async secs => { asked.length = 0; for (let i = 0; i < secs; i += 5) { await p.clock.runFor(5000); await p.waitForTimeout(20); } return asked.slice(); };
+      await p.goto(HOME); await p.waitForFunction(() => document.getElementById('place').textContent === 'Austin, TX');
+      assert.deepStrictEqual(await during(60), [], 'neither card is on the board');
+      assert.deepStrictEqual([sent[0].get('latitude'), sent[0].get('longitude')], ['30.27', '-97.74']);
+      layout = ['clock', 'flights', 'hue']; await p.evaluate(() => loadBoard()); await p.waitForTimeout(100);
+      assert.ok(asked.includes('planes'), 'as soon as the card is there'); let seen = await during(60); assert.ok(seen.filter(x => x === 'planes').length >= 3 && seen.includes('lights'));
+      // the page in the background
+      await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.away }); away = true; });
+      assert.deepStrictEqual(await during(60), []);
+      asked.length = 0; await p.evaluate(() => { away = false; document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(100);
+      assert.deepStrictEqual(asked.slice().sort(), ['lights', 'planes']);
+      // the plane details keep following the plane
+      await p.locator('.fl').first().click(); await p.waitForSelector('#flFacts'); assert.match(await p.innerText('.credit'), /^Flight data: adsb\.fi, adsb\.lol, airplanes\.live$/);
+      assert.ok((await during(30)).includes('planes')); await p.click('#closeSheet');
+      // night: the black screen comes up after a minute untouched
+      await p.clock.setSystemTime(new Date('2027-03-10T23:00:00')); await p.evaluate(() => { lastTouch = Date.now(); applyTheme(); });
+      assert.ok((await during(30)).includes('planes'), 'someone is still here'); await during(60); assert.strictEqual(await p.isVisible('#blackout'), true);
+      assert.deepStrictEqual(await during(60), []);
+      asked.length = 0; await p.mouse.click(600, 600); await p.waitForTimeout(100); assert.deepStrictEqual(asked.slice().sort(), ['lights', 'planes'], 'at once after the tap that wakes it');
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('the health light pulses a few times, then stays still', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag');
+      const light = () => p.evaluate(() => { document.getElementById('healthBtn').hidden = true; void document.body.offsetWidth; showHealth([{ key: 'hue', title: 'x', since: '2026-01-01T00:00:00-06:00' }]); const a = document.querySelector('.hdot').getAnimations(); return a.map(x => x.effect.getComputedTiming().endTime); });
+      const [ends] = await light(); assert.ok(ends > 2000 && ends < 15000, String(ends));
+      await p.emulateMedia({ reducedMotion: 'reduce' }); assert.deepStrictEqual(await light(), []);
+      // a problem with the planes goes away with their card
+      await p.evaluate(() => saveBoard({ layout: ['clock', 'weather', 'note'] })); await p.evaluate(() => showHealth([{ key: 'flights', title: 'x', since: '2026-01-01T00:00:00-06:00' }]));
+      assert.strictEqual(await p.isVisible('#healthBtn'), false);
+    }),
+    test('an event over several days says when it ends, and the end follows the start in the add form', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      const when = async (a, b) => { await p.evaluate(([a, b]) => showEvent(Object.assign({}, events.filter(e => !e.allDay)[0], { s: new Date(a), e: new Date(b) })), [a, b]); return p.locator('#sheet .row span').nth(1).innerText(); };
+      assert.strictEqual(await when('2026-12-11T17:00:00', '2026-12-13T15:00:00'), 'Friday, December 11, 5 PM to Sunday, December 13, 3 PM');
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'over-days.png') });
+      assert.strictEqual(await when('2026-12-11T17:00:00', '2026-12-11T18:30:00'), 'Friday, December 11, 5 PM to 6:30 PM');
+      assert.strictEqual(await when('2026-12-11T17:00:00', '2026-12-12T00:00:00'), 'Friday, December 11, 5 PM to 12 AM');
+      assert.strictEqual(await when('2026-12-11T17:00:00', '2026-12-11T17:00:00'), 'Friday, December 11, 5 PM');
+      assert.strictEqual(await p.evaluate(() => { I18N.apply('es'); const t = I18N.tr('Friday, December 11, 5 PM to Sunday, December 13, 3 PM'); I18N.apply('en'); return t; }), 'Viernes, 11 de diciembre, 5 p. m. al domingo, 13 de diciembre, 3 p. m.');
+      await p.evaluate(() => { window.sent = []; api.addFamily = b => { sent.push([b.start.slice(0, 16), b.end.slice(0, 16)]); return Promise.reject(new Error('x')); }; });
+      const saved = async () => { await p.click('#saveEv'); await p.waitForFunction(() => sent.length); return p.evaluate(() => sent.pop()); }, end = () => p.inputValue('#fEnd');
+      await p.evaluate(() => showAdd({ day: new Date(2027, 0, 5), title: 'Practice' }));
+      await p.fill('#fStart', '15:30'); assert.strictEqual(await end(), '16:30');
+      await p.fill('#fEnd', '17:45'); await p.fill('#fStart', '09:00'); assert.strictEqual(await end(), '11:15'); assert.deepStrictEqual(await saved(), ['2027-01-05T09:00', '2027-01-05T11:15']);
+      await p.fill('#fStart', '23:00'); assert.strictEqual(await end(), '01:15'); assert.deepStrictEqual(await saved(), ['2027-01-05T23:00', '2027-01-06T01:15'], 'past midnight');
+      await p.fill('#fStart', '18:00'); await p.fill('#fEnd', '17:00'); assert.deepStrictEqual(await saved(), ['2027-01-05T18:00', '2027-01-05T19:00'], 'a slip still becomes one hour');
+      await p.fill('#fStart', '08:00'); await p.fill('#fEnd', '21:30'); assert.deepStrictEqual(await saved(), ['2027-01-05T08:00', '2027-01-05T21:30'], 'a long day stays long');
+      await p.click('#closeSheet'); await p.click('#wxCard'); assert.strictEqual(await p.innerText('.credit'), 'Weather data by Open-Meteo.com');
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('new people never get the Family calendar\'s green, and colors people have stay', async () => {
+      for (const has of [['#4f8cff'], ['#2bb673']]) {  // the second one already has the green, and keeps it
+        const p = await open(p => p.route(HOME + '/api/setup', async r => { const s = await (await r.fetch()).json(); s.people = has.map(color => ({ name: 'Alex', color, emails: [] })); return r.fulfill({ json: s }); }));
+        await p.goto(HOME + '/setup?settings&section=people'); await p.waitForSelector('#addPerson');
+        for (let i = 0; i < 5; i++) await p.click('#addPerson');
+        const colors = await p.evaluate(() => [...document.querySelectorAll('[data-person-color][aria-pressed=true]')].map(b => b.dataset.color));
+        assert.strictEqual(colors[0], has[0], 'not changed'); assert.ok(!colors.slice(1).includes('#2bb673'), colors.join()); assert.strictEqual(new Set(colors).size, 6);
+        if (has[0] === '#4f8cff') assert.deepStrictEqual(colors.slice(0, 3), ['#4f8cff', '#e0569b', '#e0913a']);
+        assert.deepStrictEqual(p.errors, []);
+      }
+    }),
     test('Updates and backups says when it last checked and what it found', async () => {
       const p = await open(); let n = 0;
       await p.route(HOME + '/api/update', r => r.fulfill({ json: { current: '1.4.2', available: n ? '1.4.3' : null, source: n ? 'online' : null, notes: '', error: '', downgrade: false, checked: n++ ? 'Checked 9:42 PM, 1.4.3 is ready' : "Checked 9:41 PM, you're up to date" } }));

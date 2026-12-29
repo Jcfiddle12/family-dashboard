@@ -148,7 +148,7 @@ $("sheet").addEventListener("submit",function(e){e.preventDefault();saveAdd()});
 $("addBtn").onclick=function(){showAdd()};
 $("refreshBtn").onclick=function(){
   var b=$("refreshBtn");b.disabled=true;toast("Getting the latest...");
-  Promise.all([loadEvents(true),loadInbox()]).then(function(){toast("Up to date");b.disabled=false});
+  Promise.all([loadEvents(true),loadInbox()]).then(function(r){toast(r[0]===false?"Couldn't get the latest. Try again.":"Up to date");b.disabled=false});
   loadWeather();loadFlights();
 };
 ["pointerdown","keydown"].forEach(function(t){document.addEventListener(t,function(){lastTouch=Date.now();applyTheme()},true)});
@@ -164,6 +164,7 @@ setInterval(function(){
   ["unList","mlList","hueList","flList"].forEach(function(id){var el=$(id);if(el)el.scrollTop=0});
   var wh=$("wxHours");if(wh)wh.scrollLeft=0;
   var t=startOfDay(new Date());
+  window.scrollTo(0,0);
   if(view!=="month"||anchor.getMonth()!==t.getMonth()||anchor.getFullYear()!==t.getFullYear()){view="month";anchor=t;render();loadEvents()}
 },20000);
 
@@ -177,6 +178,7 @@ setInterval(function(){
     if(downSince&&$("modal").hidden&&$("drawer").hidden)location.reload();  // something half typed waits for its Save
   }).catch(function(){if(!downSince)downSince=Date.now();$("reconnect").hidden=Date.now()-downSince<20000});
 },10000);
+document.addEventListener("visibilitychange",function(){if(!document.hidden)screenBack()});
 // a fresh start each night keeps the tablet's browser tidy
 setInterval(function(){var n=new Date();if(n.getHours()===4&&n.getMinutes()===5&&Date.now()-lastTouch>600000)location.reload()},60000);
 
@@ -196,7 +198,7 @@ function start(){
   $("place").textContent=cfg.location.name||"";
   if(DEMO){var tag=document.createElement("div");tag.className="demo-tag";tag.textContent="Sample data";document.body.appendChild(tag)}
   tickClock();setInterval(tickClock,1000);
-  loadBoard().then(function(){loadEvents()});loadWeather();loadFlights();
+  loadBoard().then(function(){loadEvents()});loadWeather();  // the planes follow once the board says their card is on it
   setInterval(loadBoard,30000);setInterval(renderWorld,15000);
   loadHue();setInterval(loadHue,10000);
   loadAlerts();setInterval(loadAlerts,5*60000);setInterval(renderMeals,60000);

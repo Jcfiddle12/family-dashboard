@@ -264,6 +264,8 @@ var I18N = (function () {
     // added in 1.4.3: the screen
     "Couldn't save that. Try again.": "No se pudo guardar. Inténtalo de nuevo.", "Couldn't delete that. Try again.": "No se pudo eliminar. Inténtalo de nuevo.",
     "Added, but its filters weren't saved. Tap the event to set them.": "Se agregó, pero sus filtros no se guardaron. Toca el evento para elegirlos.",
+    "Couldn't get the latest. Try again.": "No se pudo obtener lo más reciente. Inténtalo de nuevo.",
+    "Weather data by Open-Meteo.com": "Datos del clima de Open-Meteo.com", "Flight data: adsb.fi, adsb.lol, airplanes.live": "Datos de vuelos: adsb.fi, adsb.lol, airplanes.live",
     "Checking your lights...": "Revisando tus luces...",
     "Can't reach your Hue Bridge. Check that it's plugged in and on the same Wi-Fi.": "No se puede conectar con tu puente Hue. Revisa que esté enchufado y en la misma red Wi-Fi.",
     "The Hue Bridge no longer recognizes this dashboard. Connect it again.": "El puente Hue ya no reconoce este panel. Vuelve a conectarlo."
@@ -299,7 +301,7 @@ var I18N = (function () {
     [/\b(\d{1,2})(:\d{2})? ?AM\b/g, "$1$2 a. m."], [/\b(\d{1,2})(:\d{2})? ?PM\b/g, "$1$2 p. m."],
     [/\bmi (N|NE|E|SE|S|SW|W|NW)\b/g, function (_, c) { return "mi " + COMPASS[c]; }],
     [/ · squawk /g, " · código "], [/\bknots\b/g, "nudos"], [/\bmiles\b/g, "millas"],
-    [/ to (?=\d)/g, " a "],
+    [/ to (?=\d)/g, " a "], [new RegExp(" to (?=(" + DAYS_ES.join("|") + "),)", "g"), " al "], [/ \(all day\)$/, " (todo el día)"],
     [/(\d) hr\b/g, "$1 h"]
   ];
   // whole messages with names or numbers in them
