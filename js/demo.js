@@ -1,6 +1,6 @@
-/* Family Dashboard: Sample data. Loaded only for ?demo, a page opened as a file, and ?testbed. */
+/* Family Dashboard: Sample data. Loaded only for ?demo and for a page opened as a file. */
 "use strict";
-if(DEMO)Object.assign(cfg,{
+Object.assign(cfg,{
   location:{name:"Austin, TX",lat:30.267,lon:-97.743},
   people:[{name:"Alex",color:"#4f8cff"},{name:"Sam",color:"#e0569b"}],
   calendars:[{name:"Family",color:"#2bb673",family:true,configured:true},{name:"Alex",color:"#4f8cff",person:"Alex",configured:true},{name:"Alex Work",color:"#8b6cf0",person:"Alex",configured:true},{name:"Sam",color:"#e0569b",person:"Sam",configured:true},{name:"Shared",color:"#1a9c9c",configured:true},{name:"US Holidays",color:"#e0913a",configured:true,quiet:true}],
@@ -36,9 +36,8 @@ function demoEvents(rs,re){
   at(0,11,0,90,"Brunch",'Shared');
   at(6,13,0,240,"Friends over for dinner",'Shared',"Home");
   all(12,1,"Christmas Eve",'US Holidays');all(13,1,"Christmas Day",'US Holidays');all(19,1,"New Year's Eve",'US Holidays');all(20,1,"New Year's Day",'US Holidays');
-  out=out.filter(function(e){return demoFeedsOn.indexOf(e.calendar)>=0});
   var fam=familyCal();
-  if(fam&&demoFeedsOn.indexOf(fam.name)>=0)demoFamily.forEach(function(e){out.push(Object.assign({calendar:fam.name,color:fam.color,editable:true},e))});
+  if(fam)demoFamily.forEach(function(e){out.push(Object.assign({calendar:fam.name,color:fam.color,editable:true},e))});
   return out;
 }
 var demoBoard={layout:["clock","weather","flights"],note:{text:"Dinner at 6 tonight. Sam has the car Saturday.",updated:new Date(Date.now()-3*36e5).toISOString()},
@@ -77,12 +76,9 @@ var demoHue={paired:true,bridge_ip:"192.168.1.20",chosen:[],
 var demoAlerts=[{id:"demo-wind",event:"Wind Advisory",severity:"Moderate",headline:"Wind Advisory issued for Travis County",ends:new Date(Date.now()+5*36e5).toISOString(),sender:"NWS Austin/San Antonio TX",
   description:"* WHAT...South winds 20 to 30 mph with gusts up to 45 mph.\n\n* WHERE...Travis and Williamson counties.\n\n* IMPACTS...Gusty winds could blow around unsecured objects.",instruction:"Use extra caution when driving, especially in high profile vehicles. Secure outdoor objects."}];
 var demoOverrides={"Family|e-Fredericksburg cabin-15":{filters:["Trips"]},"Sam|e-Hair appointment-3":{filters:["Appointments"]}};
-var demoFeedsOn=["Family","Alex","Alex Work","Sam","Shared","US Holidays"];
 var demoFamily=[],demoLog=[],demoSeq=1;
 var demoPeople=[{name:"Alex",color:"#4f8cff",emails:["alex@example.com"]},{name:"Sam",color:"#e0569b",emails:["sam@example.com"]}];
 var demoAllowed=[];
-function demoPersonFor(addr){var p=demoPeople.filter(function(x){return x.emails.indexOf(addr)>=0})[0];return p?p.name:null}
-function demoIsAllowed(addr){return !!demoPersonFor(addr)||demoAllowed.indexOf(addr)>=0}
 (function seedInbox(){
   var d=addDays(startOfDay(new Date()),3);d.setHours(15,30);
   demoFamily.push({id:"d90",title:"Pediatrician appointment",allDay:false,start:d.toISOString(),end:new Date(d.getTime()+3600000).toISOString(),location:"Children's clinic",description:"",person:"Alex",source:{type:"email",from:"alex@example.com",subject:"Fwd: Appointment confirmed"},added:new Date(Date.now()-3600000).toISOString()});
@@ -97,7 +93,7 @@ function demoIsAllowed(addr){return !!demoPersonFor(addr)||demoAllowed.indexOf(a
 /* ---------- the calls in js/data.js, answered from the sample data ---------- */
 function demoCopy(x){return JSON.parse(JSON.stringify(x))}
 function demoOk(){return Promise.resolve({ok:true})}
-if(DEMO)Object.assign(api,{
+Object.assign(api,{
   events:function(s,e){return Promise.resolve({events:demoEvents(s,e),errors:[]})},
   addFamily:function(b){
     var ev=Object.assign({id:"d"+(demoSeq++),source:{type:"manual"},added:new Date().toISOString(),description:""},b);
@@ -117,29 +113,6 @@ if(DEMO)Object.assign(api,{
   savePeople:function(b){
     demoPeople=b.people.map(function(p){return {name:p.name,color:p.color,emails:p.emails.slice()}});demoAllowed=b.allowed_senders.slice();
     return Promise.resolve({ok:true,people:demoPeople,allowed_senders:demoAllowed});
-  },
-  email:function(m){
-    var from=(m.from||"").trim().toLowerCase(),entry={id:"l"+(demoSeq++),time:new Date().toISOString(),from:from,subject:m.subject||"",result:"",added:[]};
-    var found=[];
-    entry.preview=(m.body||"").replace(/\s+/g," ").trim().slice(0,400);
-    if(m.check_sender&&!demoIsAllowed(from)){entry.result="Ignored: sender is not on the allowed list; sent them a not-added notice";entry.status="info";entry.preview=""}
-    else{
-      var rp=resolvePerson(from,m.subject||"",m.body||"");entry.person=rp.person;entry.reason=rp.reason;
-      found=parseEmailText(rp.subject,m.body||"",new Date());
-      if(!found.length){entry.result="No date found, nothing added";entry.status="no-date"}
-      else{
-        found.forEach(function(f){
-          var ev={id:"d"+(demoSeq++),title:f.title,allDay:f.allDay,location:f.location,description:f.description,
-            start:f.allDay?ymd(f.start):f.start.toISOString(),end:f.allDay?ymd(f.end):f.end.toISOString(),
-            person:rp.person,source:{type:"email",from:from,subject:m.subject||""},added:new Date().toISOString()};
-          demoFamily.push(ev);entry.added.push(ev.id);
-        });
-        entry.result="Added "+found.length+" event"+(found.length>1?"s":"")+" for "+rp.person+" (built-in reader)";
-        entry.status=rp.reason==="tag"?"done":"review";
-      }
-    }
-    demoLog.unshift(entry);
-    return Promise.resolve({result:/^Added/.test(entry.result)?"added":/^Ignored/.test(entry.result)?"ignored":"no-date",log:entry,events:found});
   },
   hue:function(){return Promise.resolve(demoHue)},
   // the screen already shows the change
@@ -170,166 +143,6 @@ if(DEMO)Object.assign(api,{
     return Promise.resolve({overrides:demoCopy(demoOverrides)});
   },
   bugReport:function(b){return Promise.resolve({id:1,url:"https://github.com/Jcfiddle12/family-dashboard/issues/new?title="+encodeURIComponent(": "+b.text.slice(0,70))+"&body="+encodeURIComponent(b.text)})}
-});
-
-/* ---------- who an emailed event is for (same rules as server.py) ---------- */
-function resolvePerson(sender,subject,body){
-  var names=(cfg.people||[]).map(function(p){return p.name}).sort(function(a,b){return b.length-a.length});
-  var alts=names.map(function(n){return n.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}).join("|");
-  var words="everyone|both|family|all|us",grp=(alts?alts+"|":"")+words;
-  var tag=new RegExp("(?:\\[\\s*("+grp+")\\s*\\]|[@#]("+grp+")\\b)","i");
-  function canon(w){for(var i=0;i<names.length;i++)if(names[i].toLowerCase()===w.toLowerCase())return names[i];return "Everyone"}
-  var m=tag.exec(subject||"");
-  if(m){var clean=(subject.slice(0,m.index)+subject.slice(m.index+m[0].length)).replace(/^\s*[-:]\s*|\s*[-:]\s*$/g,"").replace(/\s{2,}/g," ").trim();return {person:canon(m[1]||m[2]),subject:clean,reason:"tag"}}
-  var first=[],lines=(body||"").replace(/\r\n/g,"\n").split("\n");
-  for(var i=0;i<lines.length&&first.length<3;i++){
-    if(/^-{2,}\s*(forwarded|original) message/i.test(lines[i].trim())||HEADER_RE.test(lines[i]))break;
-    if(lines[i].trim())first.push(lines[i]);
-  }
-  m=tag.exec(first.join(" "));
-  if(m)return {person:canon(m[1]||m[2]),subject:subject,reason:"tag"};
-  var who=demoPersonFor(sender);
-  return {person:who||"Everyone",subject:subject,reason:who?"sender":"default"};
-}
-
-/* ---------- reading an event out of email text (same rules as server.py) ---------- */
-var MON3=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
-var MONTH_RE="(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
-var WEEKDAY_RE="(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thur?s?|fri|sat|sun)";
-var WD={mon:1,tue:2,wed:3,thu:4,fri:5,sat:6,sun:0};
-var HEADER_RE=/^\s*\*?(from|sent|to|cc|bcc|date|subject|reply-to)\*?\s*:/i;
-function cleanSubject(s){s=(s||"").trim();var n;while((n=s.replace(/^\s*(fwd?|fw|re)\s*:\s*/i,""))!==s)s=n;return s.trim()||"Untitled"}
-function stripForward(body){
-  var lines=(body||"").replace(/\r\n/g,"\n").split("\n").map(function(l){return l.replace(/^[> ]+/,function(m){return m.indexOf(">")>=0?"":m}).replace(/\s+$/,"")});
-  var out=[],fwd=null,i=0;
-  while(i<lines.length){
-    var l=lines[i];
-    if(/^-{2,}\s*(forwarded message|original message)\s*-{2,}$/i.test(l.trim())||/^begin forwarded message:?$/i.test(l.trim())){i++;continue}
-    if(HEADER_RE.test(l)){
-      var j=i,block=[];
-      while(j<lines.length&&(HEADER_RE.test(lines[j])||(block.length&&/^[ \t]/.test(lines[j])&&lines[j].trim()))){block.push(lines[j]);j++}
-      var keys=block.filter(function(b){return HEADER_RE.test(b)}).map(function(b){return b.match(HEADER_RE)[1].toLowerCase()});
-      if(block.length>=2&&keys.indexOf("from")>=0&&keys.some(function(k){return ["sent","date","to","subject"].indexOf(k)>=0})){
-        block.forEach(function(b){var m=b.match(/^\s*\*?subject\*?\s*:\s*(.+)$/i);if(m)fwd=m[1].trim()});i=j;continue;
-      }
-    }
-    out.push(l);i++;
-  }
-  return {text:out.join("\n"),subject:fwd};
-}
-function mkDate(y,m,d){var x=new Date(y,m-1,d);return x.getMonth()===m-1&&x.getDate()===d?x:null}
-function inferYear(m,d,now,year){
-  if(year){var y=+year;if(y<100)y+=2000;return mkDate(y,m,d)}
-  var c=mkDate(now.getFullYear(),m,d);if(!c)return null;
-  if(c<addDays(startOfDay(now),-60))c=mkDate(now.getFullYear()+1,m,d);
-  return c;
-}
-function findDates(t,now){
-  var found=[],m,re;
-  re=new RegExp(MONTH_RE+"\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:-|–|to|through|thru)\\s*(?:"+MONTH_RE+"\\.?\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)?(?:,?\\s+(\\d{4}))?\\b","gi");
-  while((m=re.exec(t))){
-    var mon=MON3.indexOf(m[1].slice(0,3).toLowerCase())+1,d1=inferYear(mon,+m[2],now,m[5]),d2=d1;
-    if(!d1)continue;
-    if(m[4]){var mon2=m[3]?MON3.indexOf(m[3].slice(0,3).toLowerCase())+1:mon;d2=mkDate(d1.getFullYear()+(mon2<mon?1:0),mon2,+m[4]);if(!d2||d2<d1||(d2-d1)>31*864e5)d2=d1}
-    found.push([m.index,m.index+m[0].length,d1,d2]);
-  }
-  re=new RegExp("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?"+MONTH_RE+"\\b(?:,?\\s+(\\d{4}))?","gi");
-  while((m=re.exec(t))){var x=inferYear(MON3.indexOf(m[2].slice(0,3).toLowerCase())+1,+m[1],now,m[3]);if(x)found.push([m.index,m.index+m[0].length,x,x])}
-  re=/\b(\d{4})-(\d{2})-(\d{2})\b/g;
-  while((m=re.exec(t))){var y2=mkDate(+m[1],+m[2],+m[3]);if(y2)found.push([m.index,m.index+m[0].length,y2,y2])}
-  re=/(?<![\d\/])(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?(?![\d\/])/g;
-  while((m=re.exec(t))){var z=inferYear(+m[1],+m[2],now,m[3]);if(z)found.push([m.index,m.index+m[0].length,z,z])}
-  if(!found.length){
-    var today=startOfDay(now);
-    re=/\b(today|tonight|tomorrow)\b/gi;
-    while((m=re.exec(t))){var dd=addDays(today,m[1].toLowerCase()==="tomorrow"?1:0);found.push([m.index,m.index+m[0].length,dd,dd])}
-    re=new RegExp("\\b(this|next)?\\s*"+WEEKDAY_RE+"\\b","gi");
-    while((m=re.exec(t))){
-      var wd=WD[m[2].slice(0,3).toLowerCase()],ahead=(wd-today.getDay()+7)%7;
-      if(m[1]&&m[1].toLowerCase()==="next"&&ahead===0)ahead=7;
-      var w=addDays(today,ahead);found.push([m.index+m[0].length-m[2].length,m.index+m[0].length,w,w]);
-    }
-  }
-  found.sort(function(a,b){return a[0]-b[0]});
-  return found;
-}
-function toMin(h,mm,ap,defPm){
-  h=+h;mm=+(mm||0);if(h>23||mm>59)return null;
-  if(ap){var pm=/^p/i.test(ap);if(h===12)h=0;if(pm)h+=12}
-  else if(h<=12&&defPm!=null){if(defPm&&h<12)h+=12}
-  return h*60+mm;
-}
-function findTime(text){
-  var t=text.replace(/\bnoon\b/gi,"12:00 pm").replace(/\bmidnight\b/gi,"12:00 am");
-  var ONE="(\\d{1,2})(?::(\\d{2}))?\\s*(a\\.?m\\.?|p\\.?m\\.?)?";
-  var r=new RegExp("(?<![\\d\\/:])"+ONE+"\\s*(?:-|–|to|until|till)\\s*"+ONE+"(?![\\d\\/])","i").exec(t);
-  if(r&&(r[3]||r[6]||r[2]||r[5])){
-    var ap1=r[3],ap2=r[6];
-    if(!ap1&&ap2){ap1=ap2;if(+r[1]>+r[4]&&+r[1]!==12)ap1=/^p/i.test(ap2)?"am":"pm"}
-    var s=toMin(r[1],r[2],ap1,ap1?null:+r[1]<=7),e=toMin(r[4],r[5],ap2,ap2?null:+r[4]<=8);
-    if(s!=null&&e!=null)return [s,e>s?e:null];
-  }
-  var m=/(?<![\d\/:])(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])/i.exec(t);
-  if(m){var v=toMin(m[1],m[2],m[3]);if(v!=null)return [v,null]}
-  m=/(?<![\d\/:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/.exec(t);
-  if(m){var h=+m[1];return [toMin(h,m[2],null,h>=1&&h<=7),null]}
-  m=/\b(?:at|@)\s*(\d{1,2})\b(?!\s*(?:\/|\d|%|st|nd|rd|th))/i.exec(t);
-  if(m&&+m[1]>=1&&+m[1]<=12){var h2=+m[1];return [toMin(h2,0,null,h2<=7),null]}
-  return null;
-}
-function parseEmailText(subject,body,now){
-  var sf=stripForward(body),text=sf.text,title=cleanSubject(sf.subject||subject),labels={};
-  text.split("\n").forEach(function(line){
-    var m=/^\s*\*?\s*(when|date|dates|time|times|start|starts|starting|event date|date & time|date and time|where|location|venue|address|place|what|event|event name|title)\s*\*?\s*[:\-]\s*(.+)$/i.exec(line);
-    if(!m)return;var k=m[1].toLowerCase();
-    var g=["where","location","venue","address","place"].indexOf(k)>=0?"where":["what","event","event name","title"].indexOf(k)>=0?"what":"when";
-    (labels[g]=labels[g]||[]).push(m[2].trim());
-  });
-  var when=(labels.when||[]).join(" ");
-  if(labels.what)title=labels.what[0];
-  var sources=[when,title+" "+(subject||""),text];
-  for(var i=0;i<sources.length;i++){
-    var src=sources[i];if(!src)continue;
-    var ds=findDates(src,now);if(!ds.length)continue;
-    var f=ds[0],tm=when?findTime(when):null;
-    if(!tm)tm=findTime(src.slice(Math.max(0,f[0]-60),f[1]+140));
-    var loc=labels.where?labels.where[0]:"";
-    if(!loc){var lm=/\b(?:location|venue|address)\s*:\s*(.+)/i.exec(text);loc=lm?lm[1].trim():""}
-    var desc=text.replace(/\n{3,}/g,"\n\n").trim().slice(0,1500);
-    if(!tm||+f[3]!==+f[2])return [{title:title,allDay:true,start:f[2],end:addDays(f[3],1),location:loc,description:desc}];
-    var st=new Date(f[2]);st.setHours(0,tm[0],0,0);
-    var en=tm[1]!=null?new Date(f[2]):new Date(st.getTime()+3600000);if(tm[1]!=null)en.setHours(0,tm[1],0,0);
-    return [{title:title,allDay:false,start:st,end:en,location:loc,description:desc}];
-  }
-  return [];
-}
-
-/* ---------- test bed hooks (only with ?testbed) ---------- */
-if(TESTBED)window.addEventListener("message",function(e){
-  var m=e.data||{};
-  if(m.type==="email"){
-    api.email({from:m.from,subject:m.subject,body:m.body,check_sender:true}).then(function(r){
-      var first=r.events&&r.events[0];
-      if(first){anchor=startOfDay(first.start);view="day"}
-      loadInbox().then(function(){return loadEvents()});
-      var out={type:"emailResult",result:r.result,text:r.log.result};
-      if(first){var lastD=addDays(first.end,-1);}
-      if(first)out.when=first.allDay?DOWL[first.start.getDay()]+", "+MONTHS[first.start.getMonth()]+" "+first.start.getDate()+(sameDay(lastD,first.start)?"":" to "+DOWL[lastD.getDay()]+", "+MONTHS[lastD.getMonth()]+" "+lastD.getDate())+" (all day)":DOWL[first.start.getDay()]+", "+MONTHS[first.start.getMonth()]+" "+first.start.getDate()+", "+fmtTime(first.start)+(first.end?" to "+fmtTime(first.end):"");
-      if(first)out.title=first.title;
-      if(first)out.where=first.location;
-      out.person=r.log.person||"";
-      e.source.postMessage(out,"*");
-    });
-  }else if(m.type==="feeds"){
-    demoFeedsOn=m.on||[];
-    cfg.calendars.forEach(function(c){c.configured=demoFeedsOn.indexOf(c.name)>=0});
-    loadEvents();
-  }else if(m.type==="theme"){
-    forceNight=m.mode==="night";
-    themeMode=m.mode==="night"?"auto":m.mode;
-    if(forceNight)lastTouch=0;
-    applyTheme();
-  }
 });
 
 function demoWeather(){

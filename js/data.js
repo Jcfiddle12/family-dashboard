@@ -11,7 +11,6 @@ var api={
   inboxAction:function(id,action,b){return post("/api/inbox/"+encodeURIComponent(id),Object.assign({action:action},b||{}))},
   people:function(){return getJSON("/api/people")},
   savePeople:function(b){return post("/api/people",b)},
-  email:function(m){return post("/api/email",m)},
   hue:function(){return getJSON("/api/hue")},
   hueGroup:function(id,b){return post("/api/hue/group/"+id,b)},
   hueLight:function(id,b){return post("/api/hue/light/"+id,b)},
