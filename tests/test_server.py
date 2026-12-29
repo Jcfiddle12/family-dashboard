@@ -506,9 +506,9 @@ class Release(Case):
                 self.assertEqual(sorted("Family Dashboard/" + f for f in listed + ["config.json"]), sorted(z.namelist()))
                 self.assertEqual(listed, man["files"])
                 self.assertEqual(sorted(self.s.build_files(z)), sorted(listed))  # and an update takes all of them
-        self.assertTrue(self.s.is_dev_build())
-        self.s.BUILD_CHANNEL = "live"
-        self.assertFalse(self.s.is_dev_build())
+        for branch in ("dev", "live"):  # the repo itself can be either
+            self.s.BUILD_CHANNEL = branch
+            self.assertEqual(self.s.is_dev_build(), branch == "dev")
 
     def test_only_listed_files_go_in_the_zip(self):
         repo = build(os.path.join(self.dir, "repo"), VERSION)
@@ -847,10 +847,11 @@ class Running(unittest.TestCase):
         self.install(REPO, "")
         self.run_app()
         status, answer = self.call("GET", "/api/log")
-        self.assertEqual((status, answer["lines"][-1][20:]), (200, "Version %s started" % VERSION))
+        self.assertEqual(status, 200)
+        self.assertIn("Version %s started" % VERSION, [line[20:] for line in answer["lines"]])  # the first nightly backup can log its line after it
         self.call("POST", "/api/backups", {})
         self.call("POST", "/api/backups/import", {"data": {"app": "Family Dashboard", "format": 1, "files": {}}})
-        self.assertIn("Import refused", self.call("GET", "/api/log")[1]["lines"][-1])
+        self.assertIn("Import refused", "\n".join(self.call("GET", "/api/log")[1]["lines"]))
 
     def test_moving_to_another_device(self):
         os.mkdir(os.path.join(self.tmp, "Downloads"))

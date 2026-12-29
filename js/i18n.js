@@ -268,7 +268,23 @@ var I18N = (function () {
     "Weather data by Open-Meteo.com": "Datos del clima de Open-Meteo.com", "Flight data: adsb.fi, adsb.lol, airplanes.live": "Datos de vuelos: adsb.fi, adsb.lol, airplanes.live",
     "Checking your lights...": "Revisando tus luces...",
     "Can't reach your Hue Bridge. Check that it's plugged in and on the same Wi-Fi.": "No se puede conectar con tu puente Hue. Revisa que esté enchufado y en la misma red Wi-Fi.",
-    "The Hue Bridge no longer recognizes this dashboard. Connect it again.": "El puente Hue ya no reconoce este panel. Vuelve a conectarlo."
+    "The Hue Bridge no longer recognizes this dashboard. Connect it again.": "El puente Hue ya no reconoce este panel. Vuelve a conectarlo.",
+    // older text that was still in English; tests/check_spanish.js found it
+    "Tap again to delete": "Toca otra vez para eliminar", "Tap again to remove": "Toca otra vez para quitar", "Add an event": "Agregar un evento", "not connected": "sin conectar",
+    "Calendars marked not connected need their iCal link in config.json. See README.txt.": "Los calendarios marcados como sin conectar necesitan su enlace iCal en config.json. Consulta README.txt.",
+    "Add a calendar with \"source\": \"dashboard\" in config.json to use this.": "Para usar esto, agrega un calendario con \"source\": \"dashboard\" en config.json.",
+    "Route unknown": "Ruta desconocida", "Looking for aircraft...": "Buscando aviones...", "Untitled": "Sin título", "Card": "Tarjeta",
+    "Emails that need a decision show up here: ones without a [Name] tag, and ones where no date was found.": "Aquí aparecen los correos que necesitan una decisión: los que no tienen una etiqueta [Nombre] y los que no tienen una fecha.",
+    "No tag and an unknown forwarder, so it went to": "Sin etiqueta y reenviado por alguien desconocido, así que se asignó a", ". Tap who it is for:": ". Toca para quién es:",
+    "People and senders can only be changed on the dashboard screen itself.": "Las personas y los remitentes solo se pueden cambiar en la pantalla del panel.",
+    "Email removed": "Correo quitado", "Sender removed": "Remitente quitado", "That email address doesn't look right.": "Esa dirección de correo no parece correcta.",
+    "\"Everyone\" is already used for family events.": "\"Everyone\" ya se usa para los eventos de toda la familia.",
+    "\"Everyone\" is used for family events. Pick another name.": "\"Everyone\" se usa para los eventos de toda la familia. Elige otro nombre.",
+    "Color wheel. Drag to pick a color": "Rueda de colores. Arrastra para elegir un color", "Color code": "Código de color", "Use this color": "Usar este color",
+    "Enter the email address and app password first.": "Primero escribe el correo y la contraseña de aplicación.", "Saved. Leave blank to keep it.": "Guardada. Déjala en blanco para conservarla.",
+    "Change anything below, then save on the last step.": "Cambia lo que quieras abajo y guarda en el último paso.", "Add email addresses to people on the People step.": "Agrega correos a las personas en el paso Personas.",
+    "It hasn't come back yet. Run start.sh in Termux, or restart the tablet.": "Todavía no ha vuelto. Ejecuta start.sh en Termux o reinicia la tableta.",
+    "Could not save.": "No se pudo guardar.", "The update failed.": "La actualización falló.", "This browser can't share its location. Search instead.": "Este navegador no puede compartir su ubicación. Busca tu ciudad."
   };
   // time-of-day words that appear on their own
   ES["AM"] = "a. m."; ES["PM"] = "p. m.";
@@ -301,7 +317,7 @@ var I18N = (function () {
     [/\b(\d{1,2})(:\d{2})? ?AM\b/g, "$1$2 a. m."], [/\b(\d{1,2})(:\d{2})? ?PM\b/g, "$1$2 p. m."],
     [/\bmi (N|NE|E|SE|S|SW|W|NW)\b/g, function (_, c) { return "mi " + COMPASS[c]; }],
     [/ · squawk /g, " · código "], [/\bknots\b/g, "nudos"], [/\bmiles\b/g, "millas"],
-    [/ to (?=\d)/g, " a "], [new RegExp(" to (?=(" + DAYS_ES.join("|") + "),)", "g"), " al "], [/ \(all day\)$/, " (todo el día)"],
+    [/ to (?=\d)/g, " a "], [new RegExp(" to (?=(" + DAYS_ES.join("|") + "),)", "g"), " al "], [/ \(all day\)$/, " (todo el día)"], [/, every repeat$/, ", todas las repeticiones"],
     [/(\d) hr\b/g, "$1 h"]
   ];
   // whole messages with names or numbers in them
@@ -369,6 +385,13 @@ var I18N = (function () {
     [/^Couldn't load (.+)$/, "No se pudo cargar $1"],
     [/^Shows in (.+)'s color\.$/, "Se muestra con el color de $1."],
     [/^Weather alerts unavailable(.*)$/, "Alertas del clima no disponibles$1"],
+    // added in 1.4.3
+    [/^Quiet skies\. Nothing within ([\d.]+) miles right now\.$/, "Cielo tranquilo. Nada a menos de $1 millas ahora."], [/^Operated by (.+)$/, "Operado por $1"], [/^Removed (.+)$/, "Se quitó a $1"],
+    [/^(.+) is already on the list\.$/, "$1 ya está en la lista."], [/^(.+) is already here\.$/, "$1 ya está aquí."], [/^Couldn't connect: (.+)$/, "No se pudo conectar: $1"],
+    [/^No email addresses\. Their events can still be tagged with \[(.+)\]\.$/, "Sin correos. Sus eventos todavía se pueden etiquetar con [$1]."],
+    [/^From (.+), (?:(just now)|(\d+) (min|hr|day)s? ago)$/, function (_, from, now, n, unit) { return "De " + from + ", hace " + (now ? "un momento" : n + " " + (unit === "min" ? "min" : unit === "hr" ? "h" : n === "1" ? "día" : "días")); }],
+    [/^This email address looks wrong: (.+)$/, "Esta dirección de correo parece incorrecta: $1"], [/^The link for "(.+)" should start with https:\/\/ or webcal:\/\/$/, "El enlace de \"$1\" debe empezar con https:// o webcal://"],
+    [/^(.+) You can use the tablet location button instead\.$/, function (_, why) { return word(why) + " Puedes usar el botón de ubicación de la tableta."; }],
     [/^Dinner at (.+)$/, null]
   ];
 
