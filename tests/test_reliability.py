@@ -1,10 +1,19 @@
 """Tests for calendars, emails, the date reader, renames and saving. Standard library only, no internet needed.
 Run from the repo folder:  python3 -m unittest discover tests"""
+import contextlib
+import email
+import email.message
+import email.policy
 import gzip
 import http.server
+import imaplib
 import json
 import os
 import random
+import shutil
+import socket
+import ssl
+import subprocess
 import sys
 import threading
 import time
@@ -349,6 +358,611 @@ class Calendars(base.Case):
         self.assertEqual(get(self.dir, "overrides.json")["School|u0|2026-07-06"]["title"], "Surprise party")  # nothing is lost
         s.save_override({"key": "School|%s|2026-07-07" % uids[1], "hidden": False})
         self.assertNotIn("School|%s|2026-07-07" % uids[1], s.public_overrides(self.cfg))
+
+
+GMAIL_PASS = ("mx.google.com;\r\n       dkim=pass header.i=@example.com header.s=s1 header.b=abc;\r\n       spf=pass (google.com: domain of alex@example.com designates 1.2.3.4 as "
+              "permitted sender) smtp.mailfrom=alex@example.com;\r\n       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=example.com")
+GMAIL_FAIL = ("mx.google.com; spf=softfail (google.com: domain of transitioning alex@example.com does not designate 6.6.6.6 as permitted sender) "
+              "smtp.mailfrom=alex@example.com; dmarc=fail (p=NONE sp=NONE dis=NONE) header.from=example.com")
+
+
+def mail(subject, body="", sender="alex@example.com", ics=(), page=None, **headers):
+    msg = email.message.EmailMessage()
+    msg["From"], msg["Subject"] = sender, subject
+    msg.set_content(body)
+    if page is not None:
+        msg.add_alternative(page, subtype="html")
+    for text in [ics] if isinstance(ics, str) else ics:
+        msg.add_attachment(text.encode(), maintype="text", subtype="calendar", filename="invite.ics")
+    top = "".join("%s: %s\r\n" % (k.replace("_", "-"), v) for k, v in headers.items())  # the way the mail service puts them there
+    return email.message_from_bytes(top.encode() + msg.as_bytes(), policy=email.policy.default)
+
+
+class MailCase(base.Case):
+    def setUp(self):
+        super().setUp()
+        self.cfg = dict(SETUP, email_inbox=dict(SETUP["email_inbox"], enabled=True))
+        put(self.dir, "config.json", self.cfg)
+
+    def take(self, *args, **details):
+        return self.s.process_email_message(mail(*args, **details), self.cfg)
+
+    def family(self):
+        return self.s._load_family()
+
+    def log(self):
+        return self.family()["inbox_log"]
+
+    def shown(self, start="2027-01-01", end="2027-02-01"):
+        got = [(e["start"][:16], e["title"]) for e in self.s.family_events_in_range(date.fromisoformat(start), date.fromisoformat(end), "Our Family", "#000000")]
+        # the copy phones subscribe to has to say the same
+        phone = self.s.events_in_range(self.s.parse_ics(self.s.family_ics()), date.fromisoformat(start), date.fromisoformat(end), "x", "#000000")
+        self.assertEqual(sorted((e["start"][:16], e["title"]) for e in phone), sorted(got))
+        return sorted(got)
+
+
+class Mailbox:
+    """Stands in for the mail server: a list of emails, and which ones were read."""
+
+    def __init__(self, *messages):
+        self.messages, self.read, self.asked, self.drop = [m if isinstance(m, bytes) else m.as_bytes() for m in messages], set(), [], 0
+
+    def login(self, *a):
+        pass
+
+    def select(self, *a):
+        return "OK", [b"1"]
+
+    def search(self, *a):
+        return "OK", [b" ".join(b"%d" % n for n in range(1, len(self.messages) + 1) if n not in self.read)]
+
+    def fetch(self, num, what):
+        self.asked.append((int(num), what))
+        raw = self.messages[int(num) - 1]
+        return "OK", [(b"1", raw.split(b"\n\n")[0] + b"\n\n" if "HEADER" in what else raw), b")"]
+
+    def store(self, num, *a):
+        if self.drop:
+            self.drop -= 1
+            raise imaplib.IMAP4.abort("socket error: EOF")
+        self.read.add(int(num))
+
+    def logout(self):
+        pass
+
+
+class Senders(MailCase):
+    """Who an email is really from."""
+
+    def confirmed(self, results, sender="alex@example.com", **more):
+        return self.s.confirmed_sender(mail("x", sender=sender, Authentication_Results=results, **more), sender)
+
+    def test_what_the_mail_service_says(self):
+        for results, want in (
+                (GMAIL_PASS, "pass"), (GMAIL_FAIL, "fail"),
+                ("mx.google.com; dkim=pass header.i=@example.com; spf=pass smtp.mailfrom=example.com", "pass"),  # the domain has no rule about it
+                ("mx.google.com; dkim=pass header.d=mail.example.com", "pass"), ("mx.google.com; spf=pass smtp.mailfrom=bounce@send.example.com", "pass"),
+                ("spf=pass (sender IP is 1.2.3.4) smtp.mailfrom=example.com; dkim=none; dmarc=none action=none header.from=example.com", "pass"),  # no name in front, like Outlook
+                ("mx.google.com; dkim=pass header.i=@evil.example.net; spf=pass smtp.mailfrom=x@evil.example.net", "fail"),
+                ("mx.google.com; dkim=pass header.i=@notexample.com", "fail"), ("mx.google.com; dkim=pass header.i=@com", "fail"),
+                ("mx.google.com; dkim=fail header.i=@example.com; spf=none smtp.mailfrom=alex@example.com", "fail"),
+                ("mx.google.com; dmarc=pass header.from=evil.example.net", "fail"),  # about another address
+                ("mx.google.com; dmarc=fail header.from=example.com; dkim=pass header.i=@example.com", "fail"),
+                ("mail.example.org; none", "none"), ("mail.example.org; auth=pass smtp.auth=alex", "none")):
+            self.assertEqual(self.confirmed(results), want, results)
+        self.assertEqual(self.s.confirmed_sender(mail("x"), "alex@example.com"), "none")  # like one from the dashboard's own address
+        self.assertEqual(self.confirmed("x; spf=pass smtp.mailfrom=evil.co.uk", "alex@example.co.uk"), "fail")
+        self.assertEqual(self.confirmed("x; spf=pass smtp.mailfrom=co.uk", "alex@example.co.uk"), "fail")
+
+    def test_words_the_sender_chose_do_not_count(self):
+        for name in ('"a);dmarc=pass header.from=example.com;("@evil.example.net', '"a;dmarc=pass header.from=example.com;"@evil.example.net', '"\\";dmarc=pass header.from=example.com;\\""@evil.example.net',
+                     "a;dmarc=pass@evil.example.net", '"@evil.example.net', "(@evil.example.net"):
+            for results in ("mx.google.com; spf=pass (google.com: domain of %s designates 6.6.6.6) smtp.mailfrom=%s" % (name, name),
+                            "mx.google.com; spf=pass (google.com: domain of %s designates 6.6.6.6) smtp.mailfrom=evil.example.net" % name):
+                if name.startswith("a;"):  # no mail service writes this without quotes
+                    continue
+                self.assertEqual(self.confirmed(results), "fail", results)
+
+    def test_only_the_header_on_top_counts(self):
+        msg = email.message_from_string("Authentication-Results: %s\nReceived: x\nAuthentication-Results: %s\nFrom: alex@example.com\n\nHi" % (" ".join(GMAIL_FAIL.split()), " ".join(GMAIL_PASS.split())),
+                                        policy=email.policy.default)
+        self.assertEqual(self.s.confirmed_sender(msg, "alex@example.com"), "fail")
+
+    def test_the_address_is_never_one_from_the_name(self):
+        for name, want in (("Alex <alex@example.com>", "alex@example.com"), ('"alex@example.com" <x@evil.example.net>', "x@evil.example.net"),
+                           ("=?utf-8?q?alex=40example=2Ecom=2C?= <x@evil.example.net>", "x@evil.example.net"), ("ALEX@Example.com", "alex@example.com")):
+            msg = email.message_from_string("From: %s\nSubject: x\n\nHi" % name, policy=email.policy.default)
+            self.assertEqual(self.s._sender_and_subject(msg)[0], want)
+        msg = email.message_from_string("From: x@evil.example.net\nFrom: alex@example.com\nAuthentication-Results: x; dmarc=pass\n\nHi", policy=email.policy.default)
+        self.assertEqual(self.s.confirmed_sender(msg, "alex@example.com"), "fail")
+
+    def test_an_unconfirmed_email_waits_in_the_inbox(self):
+        box = Mailbox(mail("Fwd: [Sam] Dentist January 12 at 9am", "Click this", Authentication_Results=GMAIL_FAIL, Message_ID="<a@x>"))
+        with mock.patch.object(self.s, "imap_connect", return_value=box), mock.patch.object(self.s, "smtplib") as smtp:
+            self.s.check_imap(self.cfg)
+        self.assertEqual((self.family()["events"], box.read, smtp.mock_calls), ([], {1}, []))
+        self.assertEqual([w for _, w in box.asked], ["(BODY.PEEK[HEADER])"])
+        item = self.log()[0]
+        self.assertEqual((item["status"], item["person"], item["preview"], item["from"]), ("unverified", "Sam", "", "alex@example.com"))
+        self.assertIn("couldn't confirm", item["result"])
+        self.assertIn("unverified", self.s.NEEDS_LOOK)  # counted on the Inbox button
+        self.assertEqual(self.s.inbox_action(item["id"], "dismiss", {"note": "Added by hand"}), ({"ok": True}, 200))
+        self.assertEqual(self.log()[0]["status"], "done")
+
+    def test_made_up_emails_do_not_push_out_the_real_ones(self):
+        self.take("Hello", "no day in it")
+        for n in range(60):
+            self.assertEqual(self.take("x", Authentication_Results=GMAIL_FAIL, Message_ID="<%d@x>" % n), "unverified")
+        self.assertEqual(self.take("x", Authentication_Results=GMAIL_FAIL, Message_ID="<59@x>"), "repeat")
+        self.assertEqual([e["status"] for e in self.log()], ["unverified"] * 10 + ["no-date"])
+
+    def test_a_confirmed_email_is_read(self):
+        self.assertEqual(self.take("Dentist January 12 at 9am", Authentication_Results=GMAIL_PASS), "added")
+        self.assertEqual(self.take("Haircut January 13 at 9am"), "added")  # the service said nothing
+        self.assertEqual(len(self.family()["events"]), 2)
+
+    def test_a_stranger_is_never_read(self):
+        box = Mailbox(mail("Buy this January 12 at 9am", "Secret text", "x@evil.example.net", Authentication_Results=GMAIL_PASS))
+        with mock.patch.object(self.s, "imap_connect", return_value=box), mock.patch.object(self.s, "_email_text", side_effect=AssertionError("read")):
+            self.s.check_imap(self.cfg)
+            self.assertEqual(self.take("x", "Secret text", "x@evil.example.net"), "ignored")
+        self.assertEqual([w for _, w in box.asked], ["(BODY.PEEK[HEADER])"])
+        self.assertEqual((box.read, self.family()["events"], self.log()[1]["status"]), ({1}, [], "info"))
+        self.assertNotIn("Secret", json.dumps(self.family()))
+
+
+class Replies(MailCase):
+    def reply(self, sender="x@example.net", results="mx.google.com; dkim=pass header.i=@example.net", **inbox):
+        cfg = dict(self.cfg, email_inbox=dict(self.cfg["email_inbox"], **inbox))
+        with mock.patch.object(self.s.smtplib, "SMTP_SSL") as smtp:
+            msg = mail("WIN MONEY now", "Bad words", sender, Authentication_Results=results, Message_ID="<spam words here@x>") if results else mail("WIN MONEY now", "", sender)
+            self.assertEqual(self.s.process_email_message(msg, cfg), "ignored")
+        sent = smtp.return_value.__enter__.return_value.send_message.call_args
+        if sent:
+            self.assertEqual(smtp.call_args[1]["context"].verify_mode, ssl.CERT_REQUIRED)
+        return sent and sent[0][0]
+
+    def test_off_unless_chosen(self):
+        self.assertIsNone(self.reply())
+        self.assertFalse(get(base.REPO, "config.json")["email_inbox"]["bounce_unknown_senders"])
+        saved = self.s.save_setup(dict(SETUP, email_inbox={}))[0]
+        self.assertFalse(saved["email_inbox"]["bounce_unknown_senders"])
+        put(self.dir, "config.json", dict(SETUP, email_inbox={"bounce_unknown_senders": True}))  # a family that had it on
+        self.assertTrue(self.s.save_setup(dict(SETUP, email_inbox={}))[0]["email_inbox"]["bounce_unknown_senders"])
+        self.assertTrue(self.s.save_setup(self.s.setup_view(self.s.load_config()))[0]["email_inbox"]["bounce_unknown_senders"])
+        with open(os.path.join(base.REPO, "setup.html"), encoding="utf-8") as f:
+            self.assertIn("id=\"emBounce\" ${e.bounce_unknown_senders ? 'checked' : ''}", f.read())
+
+    def test_says_nothing_from_their_email(self):
+        got = self.reply(bounce_unknown_senders=True)
+        self.assertEqual((got["To"], got["Subject"]), ("x@example.net", "Your email was not added"))
+        self.assertNotRegex(got.as_string(), "WIN|MONEY|Bad|words")
+        self.assertIsNone(self.reply(bounce_unknown_senders=True))  # once a day
+
+    def test_only_to_confirmed_senders_and_ten_a_day(self):
+        for results in (None, GMAIL_FAIL, "mx.google.com; dkim=pass header.i=@example.org"):
+            self.assertIsNone(self.reply(results=results, bounce_unknown_senders=True))
+        self.assertEqual(len([n for n in range(15) if self.reply("x%d@example.net" % n, bounce_unknown_senders=True)]), 10)
+        self.assertIn("enough for today", self.log()[0]["result"])
+
+    def test_no_flood_when_the_disk_is_full(self):
+        with mock.patch.object(self.s, "write_json", side_effect=OSError(28, "No space left on device")), mock.patch.object(self.s.smtplib, "SMTP_SSL") as smtp:
+            with self.assertRaises(self.s.NotSaved):
+                self.s.process_email_message(mail("x", "", "x@example.net", Authentication_Results="mx; dkim=pass header.d=example.net"),
+                                             dict(self.cfg, email_inbox=dict(self.cfg["email_inbox"], bounce_unknown_senders=True)))
+        self.assertFalse(smtp.called)
+
+
+class Checks(MailCase):
+    """Reading the mailbox: nothing twice, nothing lost."""
+
+    def check(self, box):
+        with mock.patch.object(self.s, "imap_connect", return_value=box):
+            self.s.check_imap(self.cfg)
+
+    def titles(self):
+        return [e["title"] for e in self.family()["events"]]
+
+    def test_the_connection_drops_before_an_email_is_marked_as_read(self):
+        box = Mailbox(mail("Dentist January 12 at 9am", Message_ID="<a@x>"), mail("Haircut January 13 at 9am", Message_ID="<b@x>"))
+        box.drop = 2
+        for _ in range(2):
+            with self.assertRaises(imaplib.IMAP4.abort):
+                self.check(box)
+        self.assertEqual(self.titles(), ["Dentist January 12 at 9am"])
+        self.check(box)
+        self.assertEqual((self.titles(), box.read), (["Dentist January 12 at 9am", "Haircut January 13 at 9am"], {1, 2}))
+        self.assertEqual(len(self.log()), 2)
+        self.assertEqual(self.take("Dentist January 12 at 9am", Message_ID="<a@x>"), "repeat")  # the list is in the file, so it survives a restart
+        for n in range(400):
+            self.s.change_family(lambda data: self.s._remember_email(data, "<%d@x>" % n))
+        self.assertEqual(len(self.family()["seen_emails"]), 300)
+        # emails without a Message-ID are all different
+        self.assertEqual([self.take("Lunch January 14 at noon") for _ in range(2)], ["added", "added"])
+
+    def test_an_email_that_cannot_be_saved_is_tried_again(self):
+        box = Mailbox(mail("Dentist January 12 at 9am", Message_ID="<a@x>"), mail("Haircut January 13 at 9am", Message_ID="<b@x>"))
+        real, full = self.s.write_json, [True]
+        with mock.patch.object(self.s, "write_json", side_effect=lambda *a, **k: (_ for _ in ()).throw(OSError(28, "No space left on device")) if full[0] else real(*a, **k)):
+            with self.assertRaises(self.s.NotSaved):
+                self.check(box)
+            self.assertEqual((self.titles(), self.log(), box.read), ([], [], set()))
+            naps = mock.Mock(side_effect=[None, KeyboardInterrupt])
+            with mock.patch.object(self.s, "imap_connect", return_value=box), mock.patch.object(self.s, "time", mock.Mock(time=lambda: 1e9 * (1 + naps.call_count), sleep=naps)):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.s.inbox_worker()
+            self.assertEqual([(p["title"], p["detail"]) for p in self.s.health_list()], [("An email couldn't be saved", "This device's storage is full.")])
+            full[0] = False
+            self.check(box)
+        self.assertEqual((len(self.titles()), box.read), (2, {1, 2}))
+
+    def test_one_bad_email_does_not_stop_the_rest(self):
+        good = mail("Dentist January 12 at 9am")
+        box = Mailbox(b"From: " + b"(" * 60_000 + b"\n\nx", b"From: alex@example.com\nSubject: Odd\nContent-Type: text/plain; charset=nonsense\n\n\xff\xfe", b"\xff\x00\n\n", good)
+        self.check(box)
+        self.assertEqual((self.titles(), box.read), (["Dentist January 12 at 9am"], {1, 2, 3, 4}))
+        real = self.s.parse_event_text
+        with mock.patch.object(self.s, "parse_event_text", side_effect=lambda subject, *a: int("x") if subject == "Bad" else real(subject, *a)):
+            box = Mailbox(mail("Bad", "text"), good)
+            self.check(box)
+        self.assertEqual((len(self.titles()), box.read), (2, {1, 2}))
+        self.assertEqual([(e["subject"], e["status"]) for e in self.log() if "couldn't be read" in e["result"]], [("Bad", "no-date")])  # the family sees it
+
+    def test_the_whole_email_is_not_kept(self):
+        put(self.dir, "family_calendar.json", {"events": [], "inbox_log": [{"id": "aaaaaa", "status": "no-date", "subject": "Old", "raw": "Everything in it"}]})
+        self.assertEqual(self.take("Hello", "Nothing with a day. " * 50 + "The end"), "no-date")
+        log = self.log()
+        self.assertEqual([e["subject"] for e in log], ["Hello", "Old"])
+        self.assertFalse([e for e in log if "raw" in e])
+        self.assertNotIn("The end", json.dumps(log))
+
+    def test_dropped_files_need_no_confirmation(self):
+        os.makedirs(self.s.DROP_DIR)
+        for name, sender in (("a.eml", "someone@example.net"), ("b.eml", "alex@example.com")):
+            with open(os.path.join(self.s.DROP_DIR, name), "wb") as f:
+                f.write(mail("Dentist January 12 at 9am", sender=sender, Authentication_Results=GMAIL_FAIL, Message_ID="<same@x>").as_bytes())
+        with mock.patch.object(self.s, "write_json", side_effect=OSError(28, "full")), self.assertRaises(self.s.NotSaved):
+            self.s.check_drop_folder(self.cfg)
+        self.assertEqual(len(os.listdir(self.s.DROP_DIR)), 2)  # still there for the next try
+        self.s.check_drop_folder(self.cfg)
+        self.assertEqual(len(self.titles()), 2)
+        self.assertEqual(len(os.listdir(os.path.join(self.s.DROP_DIR, "done"))), 2)
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl to make a certificate")
+    def test_a_server_with_the_wrong_certificate_never_gets_the_password(self):
+        key = os.path.join(self.dir, "key.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", key + ".crt", "-days", "2", "-subj", "/CN=localhost"], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(key + ".crt", key)
+        server, got = socket.create_server(("127.0.0.1", 0)), []
+        self.addCleanup(server.close)
+
+        def serve():
+            while True:
+                try:
+                    c = server.accept()[0]
+                except OSError:
+                    return
+                try:
+                    with context.wrap_socket(c, server_side=True) as t:
+                        t.sendall(b"* OK ready\r\n")
+                        got.append(t.recv(1000))
+                except OSError:
+                    c.close()
+        threading.Thread(target=serve, daemon=True).start()
+        port = server.getsockname()[1]
+        self.cfg["email_inbox"].update(imap_host="127.0.0.1", imap_port=port)
+        put(self.dir, "config.json", self.cfg)
+        naps = mock.Mock(side_effect=KeyboardInterrupt)
+        with mock.patch.object(self.s.time, "sleep", naps), self.assertRaises(KeyboardInterrupt):
+            self.s.inbox_worker()
+        self.assertEqual([(p["title"], p["detail"]) for p in self.s.health_list()], [("The mail server couldn't be verified", "Its security certificate couldn't be verified.")])
+        real = self.s.imap_connect
+        with mock.patch.object(self.s, "imap_connect", lambda host, timeout: real(host, port, timeout)):
+            self.assertIn("password wasn't sent", self.s.test_email_login("127.0.0.1", "a@example.com", "x")["error"])
+        self.assertEqual(b"".join(got), b"")
+
+
+class EmailText(MailCase):
+    def test_html_only(self):
+        self.assertEqual(self.take("Fwd: Sam's party", "\n", page="<html><head><title>January 1, 2020</title><style>p{color:#111}</style></head><body><!-- 1/1/2020 --><p>What: Sam&#39;s party &amp; sleepover</p>"
+                                   "<p>When: January 9,\n  2027,&nbsp;6:00 PM &ndash; 9:00 PM</p><p>Where: 12 Oak St &lt;back door&gt;</p></body></html>"), "added")
+        e = self.family()["events"][0]
+        self.assertEqual((e["title"], e["start"][:16], e["end"][:16], e["location"]), ("Sam's party & sleepover", "2027-01-09T18:00", "2027-01-09T21:00", "12 Oak St <back door>"))
+        self.assertIn("&", self.log()[0]["preview"])
+        self.assertNotIn("&amp;", self.log()[0]["preview"])
+
+    def test_a_plain_part_without_the_date(self):
+        table = "<table><tr><td>January 9, 2027</td><td>7:15 PM</td></tr></table>"
+        for n, plain in enumerate(("This message needs an HTML viewer.", " \n\t\n", "")):
+            self.assertEqual(self.take("Fwd: Reservation", plain, page=table), "added", plain)
+            self.assertEqual(self.family()["events"][n]["start"][:16], "2027-01-09T19:15")
+        self.take("Fwd: Reservation", "Plain text: January 10 at 8 PM", page=table)  # the plain part is good enough
+        self.assertEqual(self.family()["events"][3]["start"][:16], "2027-01-10T20:00")
+        self.assertEqual(self.take("Hello", "Plain words", page="<p>Fancy words</p>"), "no-date")
+        self.assertEqual(self.log()[0]["preview"], "Plain words")
+
+    def test_made_up_html_and_text_take_no_time(self):
+        s, began = self.s, time.time()
+        for page in ("<" * 200_000, "<script" * 50_000, "<script>" * 50_000, "</" * 100_000, "<!--" * 50_000, "<a " * 80_000, "&" * 200_000, "<style></style" * 20_000, "&nbsp;" * 50_000, " \n" * 100_000):
+            s.html_to_text(page)
+        for text in (" " * 200_000, "1" + " " * 200_000, "1 " * 100_000, "jan " * 50_000, "\n \n" * 70_000, "12:" * 60_000, "- " * 100_000, "From:\n" * 30_000, "> " * 100_000, "when: " * 30_000, "monday " * 30_000,
+                     "on " * 60_000, "1/" * 90_000, "due " * 50_000):
+            s.parse_event_text("x", s.tidy_text(text), datetime(2026, 12, 28, 10).astimezone())
+        self.assertLess(time.time() - began, 8)
+        self.assertEqual(s.html_to_text("a < b and <b>c</b>"), "a < b and c")
+
+    def test_the_claude_reader(self):
+        asked = []
+
+        def answer(req, timeout):
+            asked.append(json.loads(req.data)["messages"][0]["content"])
+            events = {"events": [{"title": "Party", "date": "2027-01-09", "end_date": None, "start_time": "21:00", "end_time": "01:00"}]}
+            return contextlib.closing(mock.Mock(read=lambda: json.dumps({"content": [{"type": "text", "text": json.dumps(events)}]}).encode()))
+        self.cfg = dict(self.cfg, timezone="America/Denver", email_inbox=dict(self.cfg["email_inbox"], use_claude=True, anthropic_api_key="k"))
+        with mock.patch.object(self.s.urllib.request, "urlopen", answer):
+            self.assertEqual(self.take("Party", "Saturday 9 to 1"), "added")
+        self.assertIn("time zone is America/Denver.", asked[0])
+        e = self.family()["events"][0]
+        self.assertEqual((e["start"][:16], e["end"][:16]), ("2027-01-09T21:00", "2027-01-10T01:00"))
+
+
+def vevent(uid, start, *more, title="Practice", zone=";TZID=America/Chicago", hours=1):
+    begins = datetime.strptime(start, "%Y%m%dT%H%M%S")
+    return "\r\n".join(("BEGIN:VEVENT", "UID:" + uid, "SUMMARY:" + title, "DTSTART%s:%s" % (zone, start),
+                        "DTEND%s:%s" % (zone, (begins + timedelta(hours=hours)).strftime("%Y%m%dT%H%M%S"))) + more + ("END:VEVENT",)) + "\r\n"
+
+
+def invite(*events, method="REQUEST"):
+    return "BEGIN:VCALENDAR\r\nMETHOD:%s\r\n%sEND:VCALENDAR\r\n" % (method, "".join(events))
+
+
+WEEKLY = "RRULE:FREQ=WEEKLY;COUNT=4"  # January 4, 11, 18 and 25
+CT = ";TZID=America/Chicago:"
+
+
+class Invites(MailCase):
+    def send(self, *events, method="REQUEST", subject="Practice", **details):
+        return self.take(subject, details.pop("body", "See the invite. January 30 at 3 PM"), ics=invite(*events, method=method), **details)
+
+    def days(self):
+        return [(d[5:], t) for d, t in self.shown()]
+
+    def test_the_same_invite_again(self):
+        self.assertEqual(self.send(vevent("p1", "20270106T180000", "SEQUENCE:0"), subject="[Sam] Practice"), "added")
+        first = self.family()["events"][0]
+        # changes made on the screen
+        put(self.dir, "overrides.json", {"Our Family|%s|2027-01-06T18:00:00-06:00" % first["id"]: {"hidden": True, "title": "Practice"}, "Our Family|" + first["id"]: {"color": "#ff0000"},
+                                         "Alex Work|p1|2027-01-06T18:00:00-06:00": {"color": "#00ff00"}})
+        self.s.update_family_event(first["id"], person="Sam")
+        for version, start, outcome, want in (("SEQUENCE:0", "20270106T180000", "updated", "01-06T18:00"), ("SEQUENCE:2", "20270107T190000", "updated", "01-07T19:00"),
+                                              ("SEQUENCE:1", "20270108T090000", "nothing", "01-07T19:00"), ("", "20270109T200000", "updated", "01-09T20:00"), ("SEQUENCE:2", "20270110T200000", "updated", "01-10T20:00")):
+            self.assertEqual(self.send(vevent("p1", start, *[version] if version else [])), outcome, version)
+            self.assertEqual(self.days(), [(want, "Practice")])
+        e = self.family()["events"][0]
+        self.assertEqual((e["id"], e["person"], e["added"], e["sequence"]), (first["id"], "Sam", first["added"], 2))
+        self.assertEqual(get(self.dir, "overrides.json"), {"Our Family|%s|2027-01-10T20:00:00-06:00" % e["id"]: {"hidden": True, "title": "Practice"}, "Our Family|" + e["id"]: {"color": "#ff0000"},
+                                                           "Alex Work|p1|2027-01-06T18:00:00-06:00": {"color": "#00ff00"}})
+        self.assertIn("older version", self.log()[2]["result"])
+        self.assertEqual((self.log()[0]["result"], self.log()[0]["status"]), ("Updated 1 event: Practice", "done"))
+        self.send(vevent("p1", "20270110T200000"), subject="[Alex] Practice")
+        self.assertEqual(self.family()["events"][0]["person"], "Alex")  # a tag still says who it's for
+
+    def test_google_puts_the_invite_in_twice(self):
+        text = invite(vevent("g1", "20270106T180000"))
+        self.assertEqual(self.take("Practice", ics=(text, text.replace("\r\n", "\n"))), "added")
+        self.assertEqual(self.take("No number", ics=(text.replace("UID:g1\r\n", ""), text.replace("UID:g1\r\n", ""))), "added")
+        self.assertEqual(len(self.family()["events"]), 2)
+
+    def test_a_cancelled_event_is_removed(self):
+        for method, status in (("CANCEL", "STATUS:CANCELLED"), ("CANCEL", "X-A:1"), ("REQUEST", "STATUS:CANCELLED")):
+            self.send(vevent("p1", "20270106T180000"))
+            self.assertEqual(self.send(vevent("p1", "20270106T180000", "SEQUENCE:1", status), method=method, subject="Canceled: Practice", body="Practice is off. Wednesday Jan 6, 2027 6pm"), "removed")
+            self.assertEqual(self.family()["events"], [])
+            self.assertEqual(self.log()[0]["result"], 'Removed 1 event, cancelled by the invite: "Practice" (Jan 6)')
+        self.assertEqual(self.send(vevent("other", "20270106T180000"), method="CANCEL"), "nothing")
+        self.assertEqual(self.family()["events"], [])
+        self.assertIn("isn't on the Family calendar", self.log()[0]["result"])
+        self.assertEqual(self.log()[0]["status"], "done")
+
+    def test_an_old_cancellation_is_ignored(self):
+        self.send(vevent("p1", "20270106T180000", "SEQUENCE:3"))
+        self.assertEqual(self.send(vevent("p1", "20270106T180000", "SEQUENCE:2"), method="CANCEL"), "nothing")
+        self.assertEqual(self.days(), [("01-06T18:00", "Practice")])
+
+    def test_only_events_from_email_can_be_changed(self):
+        self.s.add_family_event("By hand", datetime(2027, 1, 6, 18).astimezone(), datetime(2027, 1, 6, 19).astimezone(), False)
+        data = self.family()
+        data["events"][0]["invite"] = "p1"
+        put(self.dir, "family_calendar.json", data)
+        self.send(vevent("p1", "20270106T180000"), method="CANCEL")
+        self.send(vevent("p1", "20270107T180000"))
+        self.assertEqual([t for _, t in self.days()], ["By hand", "Practice"])
+
+    def test_skipped_and_moved_days(self):
+        weekly = vevent("p2", "20270104T180000", WEEKLY, "EXDATE" + CT + "20270111T180000")
+        moved = vevent("p2", "20270119T170000", "RECURRENCE-ID" + CT + "20270118T180000", title="Practice (moved)")
+        want = [("01-04T18:00", "Practice"), ("01-19T17:00", "Practice (moved)"), ("01-25T18:00", "Practice")]
+        for order in ((weekly, moved), (moved, weekly)):
+            put(self.dir, "family_calendar.json", {})
+            self.assertEqual(self.send(*order), "added")
+            self.assertEqual(self.days(), want)
+            self.assertEqual(self.send(*order), "updated")  # forwarded again
+            self.assertEqual(self.days(), want)
+        self.assertIn("EXDATE;TZID=America/Chicago:20270111T180000", self.s.family_ics())
+        # one more day is called off, in the way Google and Outlook each write it
+        self.assertEqual(self.send(vevent("p2", "20270125T180000", "RECURRENCE-ID:20270126T000000Z", "STATUS:CANCELLED"), method="CANCEL"), "removed")
+        self.assertEqual(self.days(), want[:2])
+        self.assertIn('"Practice" (Jan 25)', self.log()[0]["result"])
+        # the moved day moves again, then it's called off too
+        self.assertEqual(self.send(moved.replace("20270119T1", "20270120T1")), "updated")
+        self.assertEqual(self.days(), [want[0], ("01-20T17:00", "Practice (moved)")])
+        self.assertEqual(self.send(vevent("p2", "20270118T180000", "RECURRENCE-ID" + CT + "20270118T180000"), method="CANCEL"), "removed")
+        self.assertEqual(self.days(), want[:1])
+        self.assertEqual(self.send(weekly), "updated")  # the first invite again doesn't bring them back
+        self.assertEqual(self.days(), want[:1])
+        self.assertEqual(self.send(weekly, method="CANCEL"), "removed")
+        self.assertEqual(self.family()["events"], [])
+
+    def test_a_moved_day_before_the_whole_event(self):
+        moved = vevent("p2", "20270119T170000", "RECURRENCE-ID" + CT + "20270118T180000", title="Moved")
+        self.assertEqual(self.send(moved), "added")  # invited to just this one
+        self.assertEqual(self.days(), [("01-19T17:00", "Moved")])
+        self.send(vevent("p2", "20270104T180000", WEEKLY))
+        self.assertEqual([d for d, _ in self.days()], ["01-04T18:00", "01-11T18:00", "01-19T17:00", "01-25T18:00"])
+
+    def test_the_whole_event_gets_a_new_time(self):
+        self.send(vevent("p2", "20270104T180000", WEEKLY), vevent("p2", "20270119T170000", "RECURRENCE-ID" + CT + "20270118T180000"))
+        e = self.family()["events"][0]
+        self.s.save_override({"key": "Our Family|%s|2027-01-11T18:00:00-06:00" % e["id"], "color": "#ff0000"})
+        self.assertEqual(self.send(vevent("p2", "20270105T193000", WEEKLY, "SEQUENCE:1")), "updated")
+        self.assertEqual([d for d, _ in self.days()], ["01-05T19:30", "01-12T19:30", "01-19T19:30", "01-26T19:30"])
+        self.assertEqual(list(get(self.dir, "overrides.json")), ["Our Family|%s|2027-01-12T19:30:00-06:00" % e["id"]])
+
+    def test_all_day_events(self):
+        day = invite(vevent("a1", "20270104T000000", "RRULE:FREQ=WEEKLY;COUNT=3", "EXDATE;VALUE=DATE:20270111")).replace(";TZID=America/Chicago", ";VALUE=DATE").replace("T000000", "").replace("T010000", "")
+        self.assertEqual(self.take("Trash day", ics=day), "added")
+        self.assertEqual(self.shown(), [("2027-01-04", "Practice"), ("2027-01-18", "Practice")])
+        self.assertIn("EXDATE;VALUE=DATE:20270111", self.s.family_ics())
+        off = invite("BEGIN:VEVENT\r\nUID:a1\r\nRECURRENCE-ID;VALUE=DATE:20270118\r\nEND:VEVENT\r\n", method="CANCEL")
+        self.assertEqual(self.take("Trash day", ics=off), "removed")
+        self.assertEqual(self.shown(), [("2027-01-04", "Practice")])
+
+    def test_a_day_skipped_without_its_time(self):
+        self.send(vevent("p2", "20270104T180000", WEEKLY, "EXDATE;VALUE=DATE:20270111"))
+        self.assertEqual([d for d, _ in self.days()], ["01-04T18:00", "01-18T18:00", "01-25T18:00"])
+
+    def test_never_guesses_from_the_text_around_an_invite(self):
+        for ics in (invite("BEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT\r\n"), "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "garbage"):
+            self.assertEqual(self.take("Meeting January 30", "January 30 at 3 PM", ics=ics), "no-date")
+            self.assertIn("invite couldn't be read", self.log()[0]["result"])
+        self.assertEqual(self.send(vevent("p1", "20270106T180000"), method="REPLY", subject="Accepted: Practice"), "nothing")
+        self.assertEqual((self.family()["events"], self.log()[0]["status"]), ([], "done"))
+
+    def test_a_private_invite_that_was_emailed_shows_its_title(self):
+        self.send(vevent("p1", "20270106T180000", "CLASS:PRIVATE", title="Gift shopping"))
+        got = self.s.get_calendar_events(dict(self.cfg, calendars=SETUP["calendars"][:1]), date(2027, 1, 1), date(2027, 2, 1))[0]
+        self.assertEqual([e["title"] for e in got], ["Gift shopping"])
+
+    def test_readable_by_the_version_before(self):
+        self.send(vevent("p2", "20270104T180000", WEEKLY, "EXDATE" + CT + "20270111T180000"), vevent("p2", "20270119T170000", "RECURRENCE-ID" + CT + "20270118T180000"))
+        for e in self.family()["events"]:  # what 1.4.2 looks at
+            self.assertEqual([type(e[k]) for k in ("id", "title", "start", "end", "person", "allDay")], [str] * 5 + [bool])
+        exported = self.s.export_settings()
+        self.assertEqual(self.s.check_export(exported)["family_calendar.json"], self.family())
+
+
+class DateReader(base.Case):
+    NOW = datetime(2026, 12, 28, 10)  # a Monday
+
+    def read(self, subject, body=""):
+        got = self.s.parse_event_text(subject, body, self.NOW.astimezone())
+        if not got:
+            return None
+        e = got[0]
+        if e["allDay"]:
+            last = e["end"] - timedelta(days=1)
+            return e["start"].isoformat() + ("" if last == e["start"] else " to " + last.isoformat())
+        same_day = e["start"].date() == e["end"].date()
+        return e["start"].strftime("%Y-%m-%d %H:%M") + e["end"].strftime("-%H:%M" if same_day else " to %Y-%m-%d %H:%M")
+
+    def table(self, rows):
+        wrong = [(text, want, got) for text, want in rows for got in [self.read(*(text if isinstance(text, tuple) else ("Note", text)))] if got != want]
+        self.assertEqual(wrong, [])
+
+    def test_known_misreads(self):
+        self.table((
+            ("Grades 3-5, January 14, 6-8 pm", "2027-01-14 18:00-20:00"),
+            ("Ages 5-12. January 14, 6:00 PM - 8:00 PM", "2027-01-14 18:00-20:00"),
+            (("Dinner with Omar 7 pm Friday",), "2027-01-01 19:00-20:00"),
+            (("Up to 4 may attend",), None),
+            ("Up to 4 may attend. The tour is Saturday January 23 at 11 AM.", "2027-01-23 11:00-12:00"),
+            (("Kids eat 1/2 price",), None),
+            ("Kids eat 1/2 price! Join us January 27 at 5pm.", "2027-01-27 17:00-18:00"),
+            ("1/2 day of school, then the fair on 1/15", "2027-01-15"),
+            ("Permission slips due January 6. Field trip January 15", "2027-01-15"),
+            ("Permission slips are due by Wednesday, January 6. The field trip to the zoo is on January 15 from 8:30 AM to 2:00 PM.", "2027-01-15 08:30-14:00"),
+            ("RSVP by January 5 for the party on January 9 at 4pm", "2027-01-09 16:00-17:00"),
+            ("Jan 6 - Forms due\nJan 15 - Field trip", "2027-01-15"),
+            ("Party January 9, money due January 5", "2027-01-09"),
+            ("Library books are due January 6", "2027-01-06"),  # the only day there is
+            (("Re: Dinner", "Friday at 7 works for us!\n\nOn Sun, Dec 27, 2026 at 8:02 PM Ana <ana@example.com> wrote:\n> Dinner Friday?"), "2027-01-01 19:00-20:00"),
+            (("Re: Dinner", "Saturday at 6\n\nOn Sun, Dec 27, 2026 at 8:02 PM Ana with a long name\n<ana@example.com>\nwrote:\n> When?"), "2027-01-02 18:00-19:00"),
+            ("New Year's Eve party December 31, 9 PM - 1 AM", "2026-12-31 21:00 to 2027-01-01 01:00"),
+            ("January 16, 8 pm to midnight", "2027-01-16 20:00 to 2027-01-17 00:00"),
+            ("Thursday, January 21, 6:00 PM \u2014 8:00 PM, Room 12", "2027-01-21 18:00-20:00"),
+            ("Thursday, January 21, 6:00 PM \u2013 8:00 PM", "2027-01-21 18:00-20:00"),
+            ("January 29 \u2014 February 2", "2027-01-29 to 2027-02-02"),
+            ("Webinar: January 13, 2027, 1:00 PM ET", "2027-01-13 12:00-13:00"),
+            ("Jan 13 at 9:00am PST", "2027-01-13 11:00-12:00"),
+            ("Call January 13, 1-2:30 pm MT", "2027-01-13 14:00-15:30"),
+            ("Call January 13, 11 PM Pacific Time", "2027-01-14 01:00-02:00"),
+            ("Call July 14 at 3 PM CT", "2027-07-14 15:00-16:00"),
+            ("Call July 14, 3 PM EST - 4 PM EST", "2027-07-14 14:00-15:00"),
+            ("Dinner January 13, 7 PM Pacific Grill", "2027-01-13 19:00-20:00"),
+            ("Winter camp 1/4-1/8, 9am-3pm", "2027-01-04 to 2027-01-08"),
+            ("Away 12/30 - 1/3", "2026-12-30 to 2027-01-03"),
+            ("Check-in 28/01/2027, check-out 31/01/2027", "2027-01-28"),
+            ("Check-in 05/02/2027, check-out 28/02/2027", "2027-02-05"),
+            ("Open 24/7", None),
+            ("Dinner next Tuesday at 7pm?", "2027-01-05 19:00-20:00"),
+            ("Dinner next Friday", "2027-01-08"),
+            ("Dinner next Monday", "2027-01-04"),
+            ("January 14 - 6:30 pm", "2027-01-14 18:30-19:30"),
+        ))
+
+    def test_still_right(self):
+        forwarded = "---------- Forwarded message ---------\nFrom: %s\nDate: Mon, Dec 21, 2026 at 9:14 AM\nSubject: %s\nTo: Alex <alex@example.com>\n\n"
+        self.table((
+            (("Fwd: You're invited", "When: Saturday, January 9, 2027 at 2:00 PM - 4:00 PM\nWhere: 12 Oak St"), "2027-01-09 14:00-16:00"),
+            ("The recital is on January 14 at 6:30pm in the gym.", "2027-01-14 18:30-19:30"),
+            ("Your appointment is on 1/12/27 at 9:15 AM with Dr. Lee.", "2027-01-12 09:15-10:15"),
+            ("Playdate 1/16 from 10-11:30am at the park", "2027-01-16 10:00-11:30"),
+            ("Lunch with Grandma on Jan 10 at noon", "2027-01-10 12:00-13:00"),
+            ("Birthday party Saturday January 16, noon to 3pm", "2027-01-16 12:00-15:00"),
+            ("Your stay: January 29 - February 2, 2027", "2027-01-29 to 2027-02-02"),
+            ("We're away December 30 - January 3", "2026-12-30 to 2027-01-03"),
+            ("January 14-16", "2027-01-14 to 2027-01-16"),
+            ((("Fwd: Your reservation"), forwarded % ("Tables <no-reply@example.com>", "Your reservation") + "Table for 4 on Friday, January 8, 2027 at 7:15 pm\nConfirmation #2345"), "2027-01-08 19:15-20:15"),
+            ("The Grill\nFri, Jan 8\n7:15 PM\n4 guests\nCancel by 1/7 at 5pm", "2027-01-08 19:15-20:15"),
+            ("Reminder: early dismissal at 12:45 on Friday, January 15.", "2027-01-15 12:45-13:45"),
+            ("Jan 4 - School resumes\nJan 18 - No school\nJan 22 - Book fair", "2027-01-04"),
+            ("Practice moves to Tuesday 1/5 at 5:30", "2027-01-05 17:30-18:30"),
+            ("Can you get Sam tomorrow at 3:15?", "2026-12-29 15:15-16:15"),
+            ("Game on Saturday at 10am, field 3", "2027-01-02 10:00-11:00"),
+            ("Lunch this Thursday at 12:30", "2026-12-31 12:30-13:30"),
+            ("Trash day is Monday", "2026-12-28"),
+            ("Depart Fri, Jan 15 7:40 AM\nArrive Fri, Jan 15 8:55 AM", "2027-01-15 07:40-08:40"),
+            ("Tryouts January 11 & 12 at 6pm", "2027-01-11 18:00-19:00"),
+            ("Date: Thursday, 14 January 2027\nTime: 18:30 - 20:00", "2027-01-14 18:30-20:00"),
+            (("Fwd: PTA meeting 1/19 6:30 pm", "See you there!"), "2027-01-19 18:30-19:30"),
+            ("Dinner tonight at 6", "2026-12-28 18:00-19:00"),
+            ("Workshop January 30, 9:00-5:00", "2027-01-30 09:00-17:00"),
+            ("Show on 14 January 6-8 pm", "2027-01-14 18:00-20:00"),
+            ("Party on the 5th of May", "2027-05-05"),
+            ("Party 5 May at 3pm", "2027-05-05 15:00-16:00"),
+            ("Party 5 may at 3pm", "2027-05-05 15:00-16:00"),
+            ("Party may 5 at 3pm", "2027-05-05 15:00-16:00"),
+            ("Class January 14, 11-1 pm", "2027-01-14 11:00-13:00"),
+            ("Class January 14 @ 4", "2027-01-14 16:00-17:00"),
+            ("What: Swim meet\nWhen: Jan. 23rd, 8 a.m.\nLocation: City pool", "2027-01-23 08:00-09:00"),
+            ("Reunion June 5th, 2027", "2027-06-05"),
+            ("Game 1/9", "2027-01-09"),
+            ("Meeting 2027-01-20 at 14:00", "2027-01-20 14:00-15:00"),
+            ("Sept. 3 at 7 p.m.", "2027-09-03 19:00-20:00"),
+            ("Sleepover Friday 1/8/2027", "2027-01-08"),
+            ("Thanks for the lovely gift!", None),
+            ("Call me at 5", None),
+            ("Doors open January 14 at 18:00", "2027-01-14 18:00-19:00"),
+            ("Concert Mar 6 to Mar 8", "2027-03-06 to 2027-03-08"),
+            ("November 20 dinner at 6:30 PM", "2026-11-20 18:30-19:30"),  # up to two months ago is still this year
+        ))
+        e = self.s.parse_event_text("Fwd: x", "What: Swim meet\nWhen: Jan. 23rd, 8 a.m.\nLocation: City pool", self.NOW.astimezone())[0]
+        self.assertEqual((e["title"], e["location"]), ("Swim meet", "City pool"))
+
+    def test_a_time_zone_needs_its_data(self):
+        with mock.patch.object(self.s, "ZoneInfo", None):
+            self.assertEqual(self.read("Note", "January 13, 1:00 PM ET"), "2027-01-13 13:00-14:00")
 
 
 class Spanish(base.Case):

@@ -1517,6 +1517,7 @@ MONTH_NUM = {m: i + 1 for i, m in enumerate(
 MONTH_RE = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
 WEEKDAY_RE = r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues?|wed|thur?s?|fri|sat|sun)"
 WEEKDAY_NUM = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+REPLY_RE = re.compile(r"^(?:On|El)\b.{6,300}\b(?:wrote|escribi\u00f3)\s*:$", re.I)  # "On Sun, Dec 27, 2026 at 8:02 PM Ana wrote:"
 HEADER_RE = re.compile(r"^\s*\*?(from|sent|to|cc|bcc|date|subject|reply-to)\*?\s*:", re.I)
 
 
@@ -1540,6 +1541,10 @@ def strip_forward_headers(body):
                 re.match(r"^begin forwarded message:?$", l.strip(), re.I):
             i += 1
             continue
+        wrote = next((n for n in (1, 2, 3) if l[:3] in ("On ", "El ") and REPLY_RE.match(" ".join(x.strip() for x in lines[i:i + n]))), 0)
+        if wrote:  # when the last email was sent, not when something happens; it can be split over lines
+            i += wrote
+            continue
         if HEADER_RE.match(l):
             j = i
             block = []
@@ -1552,8 +1557,10 @@ def strip_forward_headers(body):
                     m = re.match(r"^\s*\*?subject\*?\s*:\s*(.+)$", b, re.I)
                     if m:
                         fwd_subject = m.group(1).strip()
-                i = j
-                continue
+            else:
+                out += lines[i:j]
+            i = j
+            continue
         out.append(l)
         i += 1
     return "\n".join(out), fwd_subject
@@ -1571,63 +1578,97 @@ def _infer_year(m, d, now, year=None):
     return cand
 
 
+DASH = "[-\u2010-\u2015\u2212]"
+TO = r"\s*(?:" + DASH + r"|to|through|thru|until|till)\s*"
+YEAR = r"(?:,?\s+((?:19|20)\d\d)\b)?"
+NOT_TIME = r"(?!\d|:\d|\s*[ap]\.?m\b)"  # the number before "pm" is not a day
+MONTH_DAY_RE = re.compile(r"\b" + MONTH_RE + r"\.?\s+(\d{1,2})" + NOT_TIME + r"(?:st|nd|rd|th)?(?:" + TO + "(?:" + MONTH_RE + r"\.?\s+)?(\d{1,2})" + NOT_TIME + r"(?:st|nd|rd|th)?\b)?" + YEAR, re.I)
+TIME_NEXT_RE = re.compile(TO + r"\d{1,2}(?::\d\d)?\s*[ap]\.?m\b", re.I)
+DAY_BEFORE_RE = re.compile(r"\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?$", re.I)
+DAY_MONTH_RE = re.compile(r"\b(\d{1,2})(st|nd|rd|th)?\s+(of\s+)?" + MONTH_RE + r"\b" + YEAR, re.I)
+SLASH = r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?(?![\d/])"
+SLASH_RE = re.compile(SLASH + "(?:" + TO + SLASH + ")?")
+FRACTION_RE = re.compile(r"[\s-]*(?:price|off|cups?|hours?|hrs?|days?|miles?|mi|sizes?|dozen|inch(?:es)?|lbs?|pounds?|tsp|tbsp|teaspoons?|tablespoons?|gallons?|way|time|teaspoon|of)\b", re.I)
+NEAR_DAY_RE = re.compile(r"\b(?:(today|tonight|tomorrow)|(?:(this|next)\s+)?" + WEEKDAY_RE + r")\b", re.I)
+
+
 def find_dates(text, now):
     """Returns list of (start_index, end_index, first_date, last_date) in text order."""
     found = []
-    t = text
+
+    def add(m, first, last=None):
+        found.append((m.start(), m.end(), first, last if last and 0 < (last - first).days <= 31 else first))
+
+    def number(m, group):
+        return int(m.group(group)) if m.group(group) else None
+
     # Month D(-D)(, YYYY)
-    for m in re.finditer(MONTH_RE + r"\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*(?:-|–|to|through|thru)\s*(?:" + MONTH_RE + r"\.?\s+)?(\d{1,2})(?:st|nd|rd|th)?)?(?:,?\s+(\d{4}))?\b", t, re.I):
+    for m in MONTH_DAY_RE.finditer(text):
+        if TIME_NEXT_RE.match(text, m.end(2)) and DAY_BEFORE_RE.search(text[max(0, m.start() - 9):m.start()]):
+            continue  # "14 January 6-8 pm"
         try:
-            mon = MONTH_NUM[m.group(1)[:3].lower()]
-            d1 = _infer_year(mon, int(m.group(2)), now, m.group(5))
-            d2 = d1
-            if m.group(4):
-                mon2 = MONTH_NUM[m.group(3)[:3].lower()] if m.group(3) else mon
-                d2 = date(d1.year + (1 if mon2 < mon else 0), mon2, int(m.group(4)))
-                if d2 < d1 or (d2 - d1).days > 31:
-                    d2 = d1
-            found.append((m.start(), m.end(), d1, d2))
+            mon, mon2 = (MONTH_NUM[m.group(g)[:3].lower()] if m.group(g) else None for g in (1, 3))
+            over = bool(mon2) and mon2 < mon  # December 30 to January 3: a year given is the last day's
+            first = _infer_year(mon, int(m.group(2)), now, number(m, 5) and number(m, 5) - over)
+            add(m, first, date(first.year + over, mon2 or mon, int(m.group(4))) if m.group(4) else None)
         except ValueError:
             pass
+    taken = {i for f in found for i in range(f[0], f[1])}
     # D Month (YYYY)
-    for m in re.finditer(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?" + MONTH_RE + r"\b(?:,?\s+(\d{4}))?", t, re.I):
+    for m in DAY_MONTH_RE.finditer(text):
+        month, after = m.group(4), text[m.end():m.end() + 12]
+        if m.start(4) in taken:  # "Room 3, Jan 14" has only one day in it
+            continue
+        if month == "may" and not (m.group(2) or m.group(3) or m.group(5)) and not re.match(r"\s*(?:$|[\n.,;:)!?]|at\b|from\b|@)", after):
+            continue  # "up to 4 may attend"
         try:
-            d1 = _infer_year(MONTH_NUM[m.group(2)[:3].lower()], int(m.group(1)), now, m.group(3))
-            found.append((m.start(), m.end(), d1, d1))
+            add(m, _infer_year(MONTH_NUM[month[:3].lower()], int(m.group(1)), now, m.group(5)))
         except ValueError:
             pass
     # ISO YYYY-MM-DD
-    for m in re.finditer(r"\b(\d{4})-(\d{2})-(\d{2})\b", t):
+    for m in re.finditer(r"\b(\d{4})-(\d{2})-(\d{2})\b", text):
         try:
-            d1 = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
-            found.append((m.start(), m.end(), d1, d1))
+            add(m, date(int(m.group(1)), int(m.group(2)), int(m.group(3))))
         except ValueError:
             pass
-    # M/D(/YY)
-    for m in re.finditer(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{2}|\d{4}))?(?![\d/])", t):
+    # M/D(/YY), also as a range. Day first only when one of them can't be anything else, like 28/01/2027
+    slashes = list(SLASH_RE.finditer(text))
+    day_first = any(number(m, g) > 12 and number(m, g + 1) <= 12 and m.group(g + 2) for m in slashes for g in (1, 4) if m.group(g))
+    for m in slashes:
+        def day(g):
+            a, b = number(m, g), number(m, g + 1)
+            if day_first and m.group(g + 2):
+                a, b = b, a
+            return _infer_year(a, b, now, m.group(g + 2))
+        if not m.group(3) and not m.group(6) and FRACTION_RE.match(text, m.end()):
+            continue  # "kids eat 1/2 price"
         try:
-            d1 = _infer_year(int(m.group(1)), int(m.group(2)), now, m.group(3))
-            found.append((m.start(), m.end(), d1, d1))
+            first = day(1)
+            last = day(4) if m.group(4) else None
+            if last and last < first and not m.group(6):  # 12/30-1/3
+                last = date(last.year + 1, last.month, last.day)
+            add(m, first, last)
         except ValueError:
             pass
     if not found:
         today = now.date()
-        for m in re.finditer(r"\b(today|tonight|tomorrow)\b", t, re.I):
-            w = m.group(1).lower()
-            d1 = today + timedelta(days=1 if w == "tomorrow" else 0)
-            found.append((m.start(), m.end(), d1, d1))
-        for m in re.finditer(r"\b(this|next)?\s*" + WEEKDAY_RE + r"\b", t, re.I):
-            wd = WEEKDAY_NUM[m.group(2)[:3].lower()]
-            ahead = (wd - today.weekday()) % 7
-            if m.group(1) and m.group(1).lower() == "next" and ahead == 0:
-                ahead = 7
-            d1 = today + timedelta(days=ahead)
-            found.append((m.start(2), m.end(), d1, d1))
+        for m in NEAR_DAY_RE.finditer(text):
+            if m.group(1):
+                add(m, today + timedelta(days=m.group(1).lower() == "tomorrow"))
+                continue
+            weekday = WEEKDAY_NUM[m.group(3)[:3].lower()]
+            if (m.group(2) or "").lower() == "next":  # the one in next week, counting weeks from Monday
+                add(m, today + timedelta(days=7 - today.weekday() + weekday))
+            else:
+                add(m, today + timedelta(days=(weekday - today.weekday()) % 7))
     found.sort(key=lambda f: f[0])
     return found
 
 
-TIME_ONE = r"(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?"
+US_ZONES = {"E": "America/New_York", "C": "America/Chicago", "M": "America/Denver", "P": "America/Los_Angeles"}
+ZONE_ONE = r"(?:\s?\(?((?-i:[ECMP][SD]?T\b|(?:Eastern|Central|Mountain|Pacific)(?: Standard| Daylight)? [Tt]ime\b))\)?)?"  # capitals only: "et" and "pt" are also words
+TIME_ONE = r"(\d{1,2})(?::(\d{2}))?\s?(a\.?m\b\.?|p\.?m\b\.?)?" + ZONE_ONE
+TIME_RANGE_RE = re.compile(r"(?<![\d/:])" + TIME_ONE + TO + TIME_ONE + r"(?![\d/:])", re.I)
 
 
 def _to_minutes(h, m, ap, default_pm=None):
@@ -1647,41 +1688,86 @@ def _to_minutes(h, m, ap, default_pm=None):
 
 
 def find_time(text):
-    """Returns (start_minutes, end_minutes or None) or None."""
-    t = re.sub(r"\bnoon\b", "12:00 pm", text, flags=re.I)
+    """Returns (start_minutes, end_minutes or None, time zone or None) or None. An end after midnight is
+    more than a day's worth of minutes."""
+    t = re.sub(r"\s+", " ", text)
+    t = re.sub(r"\bnoon\b", "12:00 pm", t, flags=re.I)
     t = re.sub(r"\bmidnight\b", "12:00 am", t, flags=re.I)
-    rng = re.search(r"(?<![\d/:])" + TIME_ONE + r"\s*(?:-|–|to|until|till)\s*" + TIME_ONE + r"(?![\d/])", t, re.I)
-    if rng and (rng.group(3) or rng.group(6) or rng.group(2) or rng.group(5)):
-        ap1, ap2 = rng.group(3), rng.group(6)
+
+    def zone(*found):
+        return next((US_ZONES[z[0].upper()] for z in found if z), None)
+
+    for m in TIME_RANGE_RE.finditer(t):
+        h1, m1, ap1, z1, h2, m2, ap2, z2 = m.groups()
+        if not (ap1 or ap2 or m1 or m2):
+            continue  # "grades 3-5" is not a time
+        clock24 = not ap1 and not ap2 and int(h1) > 12
         if not ap1 and ap2:
             # "6-8 pm" -> both pm, "11-1 pm" -> 11 am to 1 pm
             ap1 = ap2
-            if int(rng.group(1)) > int(rng.group(4)) and int(rng.group(1)) != 12:
+            if int(h1) > int(h2) and int(h1) != 12:
                 ap1 = "am" if ap2.lower().startswith("p") else "pm"
-        s = _to_minutes(rng.group(1), rng.group(2), ap1, default_pm=None if ap1 else int(rng.group(1)) <= 7)
-        e = _to_minutes(rng.group(4), rng.group(5), ap2, default_pm=None if ap2 else int(rng.group(4)) <= 8)
+        s = _to_minutes(h1, m1, ap1, default_pm=None if ap1 else int(h1) <= 7)
+        e = _to_minutes(h2, m2, ap2, default_pm=None if ap2 or clock24 else int(h2) <= 8)
         if s is not None and e is not None:
-            return s, e if e > s else None
-    m = re.search(r"(?<![\d/:])(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z])", t, re.I)
+            if e < s and e + 1440 - s <= 720:  # 9 PM to 1 AM
+                e += 1440
+            return s, e if e > s else None, zone(z2, z1)
+    m = re.search(r"(?<![\d/:])(\d{1,2})(?::(\d{2}))?\s?(a\.?m\b\.?|p\.?m\b\.?)" + ZONE_ONE, t, re.I)
     if m:
         s = _to_minutes(m.group(1), m.group(2), m.group(3))
         if s is not None:
-            return s, None
-    m = re.search(r"(?<![\d/:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", t)
+            return s, None, zone(m.group(4))
+    m = re.search(r"(?<![\d/:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])" + ZONE_ONE, t, re.I)
     if m:
         h = int(m.group(1))
-        return _to_minutes(h, m.group(2), None, default_pm=(1 <= h <= 7)), None
-    m = re.search(r"\b(?:at|@)\s*(\d{1,2})\b(?!\s*(?:/|\d|%|st|nd|rd|th))", t, re.I)
+        return _to_minutes(h, m.group(2), None, default_pm=(1 <= h <= 7)), None, zone(m.group(3))
+    m = re.search(r"(?:\bat|@)\s?(\d{1,2})\b(?!\s?(?:/|\d|%|st|nd|rd|th))" + ZONE_ONE, t, re.I)
     if m and 1 <= int(m.group(1)) <= 12:
         h = int(m.group(1))
-        return _to_minutes(h, 0, None, default_pm=(h <= 7)), None
+        return _to_minutes(h, 0, None, default_pm=(h <= 7)), None, zone(m.group(2))
     return None
+
+
+# where a sentence ends, but not at the dot of "6 p.m. on Jan. 22"
+SENTENCE_END_RE = re.compile(r"\n|(?<![ap]\.m)(?<!\bdr)(?<!\bst)(?<!\bmr)(?<!\bms)(?<!mrs)(?<!sept)" + "".join("(?<!\\b%s)" % m for m in MONTH_NUM) + r"[.!?](?=\s)", re.I)
+DUE_RE = re.compile(r"\b(?:due(?! to\b)|deadline|rsvp|r\.s\.v\.p|no later than|expires?)\b|\b(?:by|before)\W*(?:" + WEEKDAY_RE + r"\W*)?$", re.I)
+
+
+def pick_date(source, now):
+    """The day an event is on, out of all the days in a text: (first day, last day, the time or None, is it only
+    a deadline), or None. The first one, unless that is when something is due and another one isn't."""
+    dates = find_dates(source, now)
+    if not dates:
+        return None
+    ends = [m.end() for m in SENTENCE_END_RE.finditer(source)]
+    choices = []
+    for n, (i, j, first, last) in enumerate(dates[:50]):
+        before, after = dates[n - 1][1] if n else 0, dates[n + 1][0] if n + 1 < len(dates) else len(source)
+        begins, stops = max([e for e in ends if e <= i] or [0]), min([e for e in ends if e > j] or [len(source)])
+        said = source[max(before, begins, i - 80):i]
+        then = source[j:min(after, stops, j + 40)]
+        if after < stops:  # "party January 9, money due January 5": that belongs to the next one
+            then = re.sub(r"\b(?:due|deadline|rsvp)\W*(?:is|by|on|for)?\W*$", "", then, flags=re.I)
+        due = bool(DUE_RE.search(said) or re.search(r"\b(?:due(?! to\b)|deadline)\b", then, re.I))
+        choices.append((due, i, j, first, last, before, after, begins, stops))
+    due, i, j, first, last, before, after, begins, stops = min(choices, key=lambda c: c[0])
+    text = list(source)  # without the dates, so that "January 14 - 6:30 pm" isn't a time from 14 to 6:30
+    for a, b, _, _ in dates:
+        text[a:b] = "|" * (b - a)
+    text = "".join(text)
+    # the time in the same sentence, or else right after it, right before it, or anywhere close
+    for a, b in ((max(begins, before, i - 200), min(stops, after, j + 200)), (j, min(after, j + 140)), (max(before, i - 60), i), (max(0, i - 60), j + 140)):
+        tm = find_time(text[a:b])
+        if tm:
+            break
+    return first, last, tm, due
 
 
 def parse_event_text(subject, body, now=None):
     """Heuristic parser. Returns a list of event dicts (0 or 1)."""
     now = now or datetime.now().astimezone()
-    text, fwd_subject = strip_forward_headers(body)
+    text, fwd_subject = strip_forward_headers(tidy_text(body or ""))
     title = clean_subject(fwd_subject or subject)
 
     labels = {}
@@ -1692,36 +1778,33 @@ def parse_event_text(subject, body, now=None):
             group = ("where" if key in ("where", "location", "venue", "address", "place") else
                      "what" if key in ("what", "event", "event name", "title") else "when")
             labels.setdefault(group, []).append(m.group(2).strip())
-    when_text = " ".join(labels.get("when", []))
+    when_text = " ".join(labels.get("when", []))[:2000]
     if labels.get("what"):
         title = labels["what"][0]
 
-    for source in (when_text, title + " " + (subject or ""), text):
-        if not source:
-            continue
-        dates = find_dates(source, now)
-        if not dates:
-            continue
-        start_i, end_i, d1, d2 = dates[0]
-        tm = find_time(when_text) if when_text else None
-        if tm is None:
-            window = source[max(0, start_i - 60): end_i + 140]
-            tm = find_time(window)
-        location = labels["where"][0] if labels.get("where") else ""
-        if not location:
-            lm = re.search(r"\b(?:location|venue|address)\s*:\s*(.+)", text, re.I)
-            location = lm.group(1).strip() if lm else ""
-        desc = re.sub(r"\n{3,}", "\n\n", text).strip()[:1500]
-        if tm is None or d2 != d1:
-            return [{"title": title, "allDay": True, "start": d1, "end": d2 + timedelta(days=1),
-                     "location": location, "description": desc}]
-        s_min, e_min = tm
-        start = datetime.combine(d1, (datetime.min + timedelta(minutes=s_min)).time()).astimezone()
-        end = (datetime.combine(d1, (datetime.min + timedelta(minutes=e_min)).time()).astimezone()
-               if e_min is not None else start + timedelta(hours=1))
-        return [{"title": title, "allDay": False, "start": start, "end": end,
+    picked = [pick_date(source, now) for source in (when_text, title + " " + (subject or ""), text) if source]
+    picked = [p for p in picked if p]
+    if not picked:
+        return []
+    d1, d2, tm, _ = min(picked, key=lambda p: p[3])  # the first one that isn't only a deadline
+    tm = (find_time(when_text) if when_text else None) or tm
+    location = labels["where"][0] if labels.get("where") else ""
+    if not location:
+        lm = re.search(r"\b(?:location|venue|address)\s*:\s*(.+)", text, re.I)
+        location = lm.group(1).strip() if lm else ""
+    desc = re.sub(r"\n{3,}", "\n\n", text).strip()[:1500]
+    if tm is None or d2 != d1:
+        return [{"title": title, "allDay": True, "start": d1, "end": d2 + timedelta(days=1),
                  "location": location, "description": desc}]
-    return []
+    s_min, e_min, zone = tm
+    zone = _get_tz(zone)
+
+    def at(minutes):
+        t = datetime.combine(d1, datetime.min.time()) + timedelta(minutes=minutes)
+        return (t.replace(tzinfo=zone) if zone else t).astimezone()
+    start = at(s_min)
+    return [{"title": title, "allDay": False, "start": start, "end": at(e_min) if e_min is not None else start + timedelta(hours=1),
+             "location": location, "description": desc}]
 
 
 def parse_with_claude(subject, body, cfg_inbox, now, zone=None):
@@ -1856,6 +1939,7 @@ def apply_invites(data, parts, person, tagged, source):
 
     def label(e):
         when = _from_iso(e["start"])
+        when = when.astimezone() if isinstance(when, datetime) else when
         return '"%s" (%s %d)' % (e["title"], when.strftime("%b"), when.day)
 
     def remove(e, day=None):
