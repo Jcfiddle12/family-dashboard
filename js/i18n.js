@@ -285,6 +285,7 @@ var I18N = (function () {
     [new RegExp("\\b(" + D3 + "), (" + M3 + ") (\\d{1,2})(?:, (\\d{4}))?(?:, )?", "g"), function (_, d, m, n, y) { return d3(d) + ", " + n + " " + m3(m) + (y ? " " + y : "") + (_.slice(-2) === ", " ? ", " : ""); }],
     [new RegExp("\\b(" + M + ") (\\d{1,2})(?:, (\\d{4}))?\\b", "g"), function (_, m, n, y) { return n + " de " + ml(m) + (y ? " de " + y : ""); }],
     [new RegExp("\\b(" + M + ") (\\d{4})\\b", "g"), function (_, m, y) { return ml(m) + " de " + y; }],
+    [new RegExp("\\b(" + M3 + ") (\\d{4})\\b", "g"), function (_, m, y) { return m3(m) + " " + y; }],
     [new RegExp("\\b(" + M3 + ") (\\d{1,2})\\b", "g"), function (_, m, n) { return n + " " + m3(m); }],
     [new RegExp("\\b(" + D3 + ") (\\d{1,2})/(\\d{1,2})\\b", "g"), function (_, d, a, b) { return d3(d) + " " + b + "/" + a; }],
     [new RegExp("\\b(" + D + ")\\b", "g"), function (_, d) { return dl(d); }],

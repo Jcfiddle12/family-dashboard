@@ -3,8 +3,10 @@
 /* ---------- calendar ---------- */
 function visibleRange(){
   if(view==="day"){var s=startOfDay(anchor);return [s,addDays(s,1)]}
-  var first=new Date(anchor.getFullYear(),anchor.getMonth(),1),s2=weekStart(first);return [s2,addDays(s2,42)];
+  var first=new Date(anchor.getFullYear(),anchor.getMonth(),1),s2=weekStart(first);return [s2,addDays(s2,monthWeeks(first)*7)];
 }
+// how many weeks a month touches: 4, 5 or 6
+function monthWeeks(first){return Math.ceil((first.getDay()+new Date(first.getFullYear(),first.getMonth()+1,0).getDate())/7)}
 function loadEvents(force){
   var r=visibleRange();
   return Promise.all([api.events(r[0],r[1],force===true),api.overrides().catch(function(){return {overrides:overrides}})]).then(function(res){
@@ -86,20 +88,37 @@ function renderNotice(){
 }
 var monthFit=3;
 function fitMonth(){
+  if(view!=="month")return;
   // How many event lines fit in a day box at this screen size
   var cell=document.querySelector(".mcell:not(.other)")||document.querySelector(".mcell");if(!cell)return;
   var num=cell.querySelector(".mn"),cs=getComputedStyle(cell);
   var room=cell.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-(num?num.offsetHeight:20);
-  var fit=Math.max(1,Math.floor((room+3)/(18+2+3)));
+  var fit=Math.max(0,Math.floor((room+3)/(18+2+3)));  // none at all on a very low screen: then the day only says +N
   if(fit!==monthFit){monthFit=fit;render()}
 }
-window.addEventListener("resize",function(){if(view==="month")fitMonth()});
+/* The top row is always one line. When something doesn't fit (a long month name, Spanish, the health light,
+   the Dev build's bug button), it gets tighter one step at a time: the .s1 to .s6 rules in dashboard.css. */
+var headText=["",""];
+function fitHead(){
+  var t=$("calTitle"),h=t.parentNode;
+  function set(n){h.className="cal-head";for(var i=1;i<=n;i++)h.classList.add("s"+i);
+    var x=I18N.tr(headText[n>4?1:0]);if(t.textContent!==x)t.textContent=x}
+  for(var n=0;n<=6;n++){
+    set(n);
+    if(t.scrollWidth<=t.clientWidth&&t.scrollHeight<=48&&h.scrollWidth<=h.clientWidth)break;
+  }
+}
+// anything that changes the room there is (the window, an alert, the health light) fits both again
+if(window.ResizeObserver)new ResizeObserver(function(){requestAnimationFrame(function(){fitHead();fitMonth()})}).observe($("view").parentNode);
+if(window.MutationObserver)new MutationObserver(fitHead).observe(document.querySelector(".cal-head"),{subtree:true,attributes:true,attributeFilter:["hidden"]});
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(function(){fitHead();fitMonth()});
 function render(){
   renderLegend();
   var today=startOfDay(new Date()),v=$("view");
   if(view==="day"){
     var d=startOfDay(anchor),list=eventsOn(d),now=new Date();
-    $("calTitle").textContent=(sameDay(d,today)?"Today, ":sameDay(d,addDays(today,1))?"Tomorrow, ":"")+DOWL[d.getDay()]+", "+MONTHS[d.getMonth()]+" "+d.getDate();
+    var near=sameDay(d,today)?"Today, ":sameDay(d,addDays(today,1))?"Tomorrow, ":"";
+    headText=[near+DOWL[d.getDay()]+", "+MONTHS[d.getMonth()]+" "+d.getDate(),near+DOW[d.getDay()]+", "+MONTHS[d.getMonth()].slice(0,3)+" "+d.getDate()];
     v.className="dayview";
     var alld=list.filter(function(e){return e.allDay}),timed=list.filter(function(e){return !e.allDay});
     var meta=function(ev){
@@ -133,12 +152,12 @@ function render(){
     }
     v.innerHTML=dh;
   }else{
-    var first=new Date(anchor.getFullYear(),anchor.getMonth(),1),gs=weekStart(first);
-    $("calTitle").textContent=MONTHS[first.getMonth()]+" "+first.getFullYear();
-    v.className="month";
+    var first=new Date(anchor.getFullYear(),anchor.getMonth(),1),gs=weekStart(first),weeks=monthWeeks(first);
+    headText=[MONTHS[first.getMonth()]+" "+first.getFullYear(),MONTHS[first.getMonth()].slice(0,3)+" "+first.getFullYear()];
+    v.className="month";v.style.setProperty("--weeks",weeks);
     var mh=DOW.map(function(n,i){return '<div class="mdow" style="grid-row:1;grid-column:'+(i+1)+'">'+n+'</div>'}).join("");
-    var LANE=22,MAXL=Math.max(1,Math.min(3,monthFit-1)),bars="";
-    for(var w=0;w<6;w++){
+    var LANE=22,MAXL=Math.min(3,monthFit,Math.max(1,monthFit-1)),bars="";
+    for(var w=0;w<weeks;w++){
       var ws=addDays(gs,w*7),we=addDays(ws,7);
       // multi-day all-day events (trips, vacations) become one bar across the week
       var spans=events.filter(function(e){
@@ -153,23 +172,24 @@ function render(){
           if(lanes[L].every(function(r){return c1<=r[0]||c0>=r[1]})){lanes[L].push([c0,c1]);placed.push({e:e,c0:c0,c1:c1,L:L});return}
         }
       });
-      var used=lanes.filter(function(l){return l&&l.length}).length,barKeys={};
+      var barKeys={};
       placed.forEach(function(p){
         barKeys[p.e.key]=1;
         var contL=p.e.s<addDays(ws,p.c0),contR=p.e.e>addDays(ws,p.c1);
         var allOther=true;for(var q=p.c0;q<p.c1;q++){if(addDays(ws,q).getMonth()===first.getMonth())allOther=false}
-        bars+='<button class="mbar'+(contL?" contL":"")+(contR?" contR":"")+(allOther?" other":"")+'" data-ev="'+events.indexOf(p.e)+'" style="--c:'+esc(p.e.color)+';grid-row:'+(w+2)+';grid-column:'+(p.c0+1)+' / '+(p.c1+1)+';margin-top:'+(31+p.L*LANE)+'px">'+esc((contL?"":"")+dispTitle(p.e))+'</button>';
+        bars+='<button class="mbar'+(contL?" contL":"")+(contR?" contR":"")+(allOther?" other":"")+'" data-ev="'+events.indexOf(p.e)+'" style="--c:'+esc(p.e.color)+';grid-row:'+(w+2)+';grid-column:'+(p.c0+1)+' / '+(p.c1+1)+';margin-top:calc(var(--bar,31px) + '+p.L*LANE+'px)">'+esc((contL?"":"")+dispTitle(p.e))+'</button>';
       });
       for(var dc=0;dc<7;dc++){
         var day=addDays(ws,dc),all=eventsOn(day).filter(function(e){return !barKeys[e.key]});
         var loud=all.filter(function(e){return !e.quiet}),quiet=all.filter(function(e){return e.quiet});
-        var room=Math.max(1,monthFit-used),shown,more=0;
-        if(loud.length>room){shown=loud.slice(0,Math.max(1,room-1));more=loud.length-shown.length}
-        else{shown=loud.concat(quiet.slice(0,room-loud.length))}
-        mh+='<button class="mcell'+(day.getMonth()!==first.getMonth()?" other":"")+(sameDay(day,today)?" today":"")+'" style="grid-row:'+(w+2)+';grid-column:'+(dc+1)+'" data-day="'+ymd(day)+'"><span class="mn">'+day.getDate()+(all.some(function(e){return clashes(e,day).length})?'<span class="clash" role="img" aria-label="Overlapping events">'+CLASH_ICON+'</span>':"")+'</span>'+
+        // bars over this day, down to the lowest one; what doesn't fit under them becomes the +N by the date
+        var used=placed.reduce(function(m,p){return dc>=p.c0&&dc<p.c1?Math.max(m,p.L+1):m},0);
+        var room=Math.max(0,monthFit-used),shown=loud.slice(0,room),more=loud.length-shown.length;
+        shown=shown.concat(quiet.slice(0,room-shown.length));
+        mh+='<button class="mcell'+(day.getMonth()!==first.getMonth()?" other":"")+(sameDay(day,today)?" today":"")+'" style="grid-row:'+(w+2)+';grid-column:'+(dc+1)+'" data-day="'+ymd(day)+'"><span class="mn"><b>'+day.getDate()+'</b>'+(all.some(function(e){return clashes(e,day).length})?'<span class="clash" role="img" aria-label="Overlapping events">'+CLASH_ICON+'</span>':"")+(more?'<span class="more" aria-label="+'+more+' more">+'+more+'</span>':"")+'</span>'+
           (used?'<span class="lanes" style="height:'+(used*LANE-3)+'px"></span>':"")+
           shown.map(function(ev){return '<span class="mev'+(ev.quiet?" quiet":"")+'" style="--c:'+esc(ev.color)+'">'+dotsHTML(ev)+'<span>'+esc(dispTitle(ev))+'</span></span>'}).join("")+
-          (more?'<span class="more">+'+more+' more</span>':"")+'</button>';
+          '</button>';
       }
     }
     mh+=bars;
@@ -177,6 +197,7 @@ function render(){
     fitMonth();
   }
   $("vDay").classList.toggle("on",view==="day");$("vMonth").classList.toggle("on",view==="month");
+  fitHead();
 }
 var sheetEv=null;
 function showEvent(ev){

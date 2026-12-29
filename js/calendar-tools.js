@@ -49,11 +49,11 @@ function loadAlerts(){
 }
 function renderAlerts(){
   var list=alerts.filter(function(a){return alertsDismissed.indexOf(a.id)<0}),bar=$("alertBar");
-  if(!list.length){bar.hidden=true;bar.parentNode.classList.remove("has-alert");return}
+  if(!list.length){bar.hidden=true;return}
   var a=list[0],sev=a.severity==="Extreme"||a.severity==="Severe";
   bar.className="alertbar"+(sev?" sev":"");
   bar.innerHTML='<span class="ic">&#9888;</span><span class="tx">'+esc(a.event)+(a.ends?'<small>until '+esc(fmtWhen(new Date(a.ends)))+'</small>':"")+(list.length>1?'<small>+'+(list.length-1)+' more</small>':"")+'</span><button type="button" class="x" data-alx="'+esc(a.id)+'" aria-label="Dismiss">&times;</button>';
-  bar.hidden=false;bar.parentNode.classList.add("has-alert");
+  bar.hidden=false;
 }
 $("alertBar").onclick=function(e){
   var x=e.target.closest("[data-alx]");

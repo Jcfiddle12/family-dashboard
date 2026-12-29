@@ -1,5 +1,6 @@
 /* Opens the dashboard and Settings in a real browser. Needs Playwright and Python; no internet.
-   Run from the repo folder:  node tests/test_browser.js [folder for screenshots] */
+   Run from the repo folder:  node tests/test_browser.js [folder for screenshots]
+   ONLY="month view" node tests/test_browser.js   runs just the tests with that in their name */
 "use strict";
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
@@ -31,6 +32,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     return p;
   }
   async function test(name, fn) {
+    if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
     try { await fn(); console.log('ok    ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); }
   }
   // the first few requests for this address fail, like right after an update
@@ -191,6 +193,76 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       assert.match(await p.innerText('.clash-row'), /^Overlaps with Soccer Wed 3\/10, 4 PM to 5 PM$/);
       await show([soccer, dentist]); await p.evaluate(() => showEvent(events.find(e => e.title === 'Dentist')));
       assert.match(await p.innerText('.clash-row'), /^Overlaps with Soccer 4 PM to 5 PM$/);
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('month view: every label whole, one row of buttons, only the weeks it needs', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      // day n of the month has n events, up to 13, two of them overlapping; two trips cross the weeks
+      await p.evaluate(() => {
+        api.events = s => {
+          const m = anchor.getMonth(), y = anchor.getFullYear(), at = (d, h) => localIso(new Date(y, m, d, h)), list = [];
+          for (let d = 1; d <= 14; d++) for (let i = 0; i < Math.min(13, d - 1); i++) list.push({ title: 'Event ' + i + ' with a rather long name', start: at(d, 7 + i), end: at(d, 8 + i + (i ? 0 : 1)), person: 'Sam' });
+          for (const [a, b] of [[3, 12], [6, 9], [20, 27]]) list.push({ title: 'Trip ' + a, allDay: true, start: ymd(new Date(y, m, a)), end: ymd(new Date(y, m, b)), person: 'Alex' });
+          return Promise.resolve({ events: list.map((e, i) => Object.assign({ uid: 'm' + i, allDay: false, color: '#4f8cff', calendar: e.person }, e)), errors: [] });
+        };
+        window.look = () => {
+          const box = e => e.getBoundingClientRect(), cells = [...document.querySelectorAll('.mcell')], bad = [], head = [...document.querySelectorAll('.cal-head>*')].filter(e => e.offsetWidth);
+          cells.forEach(c => {
+            const q = box(c), n = eventsOn(parseDay(c.dataset.day)).length, more = c.querySelector('.more'), shown = c.querySelectorAll('.mev').length;
+            const bars = [...document.querySelectorAll('.mbar')].map(box).filter(r => r.top > q.top && r.top < q.bottom && r.left < q.right - 9 && r.right > q.left + 9);
+            c.querySelectorAll('.mev,.more').forEach(e => { const r = box(e); if (r.bottom > q.bottom - 1 || r.right > q.right || bars.some(b => b.bottom > r.top + 1 && b.top < r.bottom - 1)) bad.push(c.dataset.day + ' ' + e.textContent); });
+            if (bars.some(b => b.bottom > q.bottom - 1)) bad.push(c.dataset.day + ' bar');
+            if (shown + bars.length + (more ? +more.textContent.slice(1) : 0) !== n) bad.push(c.dataset.day + ' counts ' + shown + '+' + bars.length + ' of ' + n);
+          });
+          document.querySelectorAll('.cal-head .btn,.seg button,.legend-row>.btn').forEach(e => { if (e.offsetWidth && (e.offsetWidth < 48 || e.offsetHeight < 48)) bad.push('small ' + e.id); });
+          document.querySelectorAll('.cal-head>*,.legend-row>*').forEach(e => { if (box(e).right > box(document.getElementById('view')).right + 1) bad.push('off the edge ' + (e.id || e.className)); });
+          if (new Set(head.map(e => Math.round((box(e).top + box(e).bottom) / 2 / 4))).size > 1) bad.push('more than one row');
+          const t = document.getElementById('calTitle'); if (t.scrollWidth > t.clientWidth || t.scrollHeight > 48) bad.push('title cut off: ' + t.textContent);
+          return { bad, weeks: cells.length / 7, lines: document.querySelectorAll('.mev').length, buttons: head.map(e => e.id || e.className) };
+        };
+      });
+      let shots = 0;
+      for (const [w, h] of [[1280, 800], [1340, 800], [1097, 686]]) {
+        await p.setViewportSize({ width: w, height: h });
+        for (const lang of ['en', 'es']) for (const all of [false, true]) for (const [y, m, weeks] of [[2026, 1, 4], [2026, 8, 5], [2026, 7, 6]]) {
+          await p.evaluate(async ([lang, all, y, m]) => {
+            document.getElementById('addBtn').querySelector('.bl').textContent = 'Add'; document.getElementById('todayBtn').textContent = 'Today'; document.getElementById('vMonth').textContent = 'Month'; document.getElementById('vDay').textContent = 'Day';
+            I18N.apply('en'); I18N.apply(lang);
+            alerts = all ? [{ id: 'a', event: 'Winter Storm Warning', severity: 'Severe', description: '' }] : []; renderAlerts();
+            for (const id of ['healthBtn', 'bugBtn', 'inboxCount']) document.getElementById(id).hidden = !all;
+            document.getElementById('inboxCount').textContent = '12';
+            view = 'month'; anchor = new Date(y, m, 1); await loadEvents(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          }, [lang, all, y, m]);
+          const name = [w + 'x' + h, lang, all ? 'everything on' : 'plain', y + '-' + (m + 1)].join(', '), seen = await p.evaluate(() => look());
+          assert.deepStrictEqual(seen.bad, [], name); assert.strictEqual(seen.weeks, weeks, name);
+          assert.ok(seen.lines >= (weeks < 6 ? 15 : 4), name + ': ' + seen.lines);
+          if (all) for (const id of ['inboxBtn', 'healthBtn', 'bugBtn', 'setBtn', 'searchBtn']) assert.ok(seen.buttons.includes(id), name + ' ' + id);
+          if (SHOTS && all && weeks === 5) await p.screenshot({ path: path.join(SHOTS, 'month-' + ++shots + '.png') });
+        }
+      }
+      // an alert that arrives later makes room for itself at once, and tapping the +N opens the day
+      await p.setViewportSize({ width: 1280, height: 640 });
+      await p.evaluate(async () => { I18N.apply('en'); alerts = []; renderAlerts(); view = 'month'; anchor = new Date(2026, 8, 1); await loadEvents(); });
+      await p.waitForTimeout(100); await p.evaluate(() => { alerts = [{ id: 'a', event: 'Wind Advisory', severity: 'Moderate', description: '' }]; renderAlerts(); });
+      await p.waitForTimeout(100); assert.deepStrictEqual((await p.evaluate(() => look())).bad, []);
+      await p.click('[data-day="2026-09-13"] .more'); await p.waitForSelector('.dayview');
+      assert.strictEqual(await p.locator('.dv-ev').count(), 12);
+      assert.deepStrictEqual(p.errors, []);
+    }),
+    test('narrow and upright screens: nothing off the right edge, and the calendar in reach', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      for (const layout of [['clock', 'weather', 'flights'], ['upnext', 'hue', 'meals'], ['countdown', 'note', 'world']]) {
+        await p.evaluate(l => saveBoard({ layout: l }).then(() => loadHue(true)), layout);
+        for (const [w, h] of [[1097, 686], [960, 600], [800, 1280], [600, 960]]) {
+          await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150);
+          const seen = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, off: [...document.querySelectorAll('.card,.cal .btn,.mcell,.chip,.side .card>*')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id || e.className),
+            day: document.querySelector('.mcell').getBoundingClientRect(), last: [...document.querySelectorAll('.mcell')].pop().getBoundingClientRect().bottom, tall: innerHeight }));
+          assert.deepStrictEqual([seen.wide <= 0, seen.off], [true, []], w + 'x' + h + ' ' + layout);
+          assert.ok(seen.last < seen.tall && seen.day.width > 60 && seen.day.height > 40, w + 'x' + h + ' ' + JSON.stringify(seen));
+          if (SHOTS && layout[0] === 'clock') await p.screenshot({ path: path.join(SHOTS, `narrow-${w}x${h}.png`) });
+        }
+      }
+      await p.locator('.mcell').nth(10).click(); await p.waitForSelector('.dayview');
       assert.deepStrictEqual(p.errors, []);
     }),
     test('Updates and backups says when it last checked and what it found', async () => {
