@@ -284,7 +284,7 @@ class Calendars(base.Case):
             self.assertEqual(self.refresh(), (["Dentist"], [], []))
             self.assertEqual(self.show(force=True), (["Dentist"], [], []))
             s._ics_cache.clear()  # a restart
-        self.refresh()
+        self.show()
         with mock.patch.object(s, "parse_ics", side_effect=AssertionError("read again")):
             self.assertEqual(self.refresh(), (["Dentist"], [], []))
         self.body = feed(DENTIST.replace("Dentist", "Doctor"))
