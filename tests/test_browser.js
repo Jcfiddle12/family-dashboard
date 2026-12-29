@@ -386,7 +386,9 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       const fails = async (name, act, still, words) => {
         await p.evaluate(() => { document.getElementById('toast').hidden = true; }); const n = tried.length;
         await act(); await p.waitForFunction(w => !document.getElementById('toast').hidden && document.getElementById('toast').textContent === w, words || "Couldn't save that. Try again.", { timeout: 4000 }).catch(() => { throw new Error(name + ' said nothing'); });
-        assert.ok(tried.length > n, name); if (still) assert.ok(await still(), name + ' changed anyway');
+        assert.ok(tried.length > n, name); if (!still) return;
+        for (let i = 0; i < 20 && !await still(); i++) await p.waitForTimeout(50);  // the button comes back just after the message
+        assert.ok(await still(), name + ' changed anyway');
       };
       const value = (sel, v) => async () => await p.isVisible('#modal') && await p.inputValue(sel) === v, on = sel => p.getAttribute(sel, 'aria-pressed').then(v => v === 'true');
       const event = () => p.evaluate(() => showEvent(events[0])), card = name => p.evaluate(n => showCardColor(n), name);

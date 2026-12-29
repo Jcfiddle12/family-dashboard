@@ -2230,11 +2230,11 @@ def _auth_results(text, quotes_in_notes):
 
 def confirmed_sender(msg, sender):
     """Anyone can write any address in From. The family's mail service checks it and says what it found in a
-    header at the very top; the ones below can come from the sender. Returns "pass", "fail", or "none" when
-    the service doesn't check, like for an email from the dashboard's own address."""
+    header at the very top; the ones below can come from the sender. Returns "pass", "fail", "none" when it
+    had nothing to go by, or "missing" without such a header, like in an email from the dashboard's own address."""
     headers = [re.sub(r"\s+", " ", str(v)) for n, v in msg.raw_items() if n.lower() == "authentication-results"][:1]
     if not headers:
-        return "none"
+        return "missing"
     if len(headers[0]) > 10_000 or len([n for n, _ in msg.raw_items() if n.lower() == "from"]) != 1:
         return "fail"
     domain, said = sender.rsplit("@", 1)[-1], []
@@ -2345,6 +2345,16 @@ def _remember_email(data, email_id):
         data["seen_emails"] = ([email_id] + [x for x in data.get("seen_emails") or [] if x != email_id])[:300]
 
 
+def may_be_forged(msg, sender, inbox):
+    """Gmail checks everything that comes from outside, so there only the dashboard's own emails go without a result.
+    Some other services never say what they found; a family that uses one keeps getting its emails read."""
+    result = confirmed_sender(msg, sender)
+    if result != "missing":
+        return result != "pass"
+    gmail = re.search(r"(^|\.)(gmail|googlemail)\.com$", str(inbox.get("imap_host") or "imap.gmail.com").strip().lower())
+    return bool(gmail) and sender != str(inbox.get("username") or "").strip().lower()
+
+
 def screen_email(msg, cfg, notify=True):
     """Decides from the headers alone if an email may be read. Returns None if so, or else what was done with it."""
     sender, subject = _sender_and_subject(msg)
@@ -2354,7 +2364,7 @@ def screen_email(msg, cfg, notify=True):
         return "ignored"
     if seen_email(msg):
         return "repeat"
-    if confirmed_sender(msg, sender) == "fail":
+    if may_be_forged(msg, sender, cfg.get("email_inbox") or {}):
         if seen_email(msg, "unverified "):
             return "repeat"
         person, subject, reason = resolve_person(cfg, sender, subject, "")
@@ -4043,8 +4053,8 @@ def _install(cfg, overnight):
         compile(files["server.py"].decode("utf-8"), "server.py", "exec")  # refuse code that won't start
     except SyntaxError:
         raise ValueError("The update has an error in it, so it wasn't installed. Your current version is untouched.")
-    try_out(files, new_ver, cfg)
     try:
+        try_out(files, new_ver, cfg)
         saved = backup_now("before-update")
         with _maint_lock:
             code = "code-%s-%s.zip" % (APP_VERSION, datetime.now().strftime("%Y%m%d%H%M%S"))
@@ -4173,11 +4183,41 @@ def public_overrides(cfg):
             return key
         if any(new_key(k) != k for k in data):
             data = rekey_overrides(new_key)
-        for key, entry in data.items():
+        def is_private(key):
             rest = key[len(prefix):]
-            if busy and entry.get("title") and key.startswith(prefix) and (rest in private or rest.rsplit("|", 1)[0] in private):
-                data[key] = dict(entry, title=busy)
-    return data
+            return key.startswith(prefix) and (rest in private or rest.rsplit("|", 1)[0] in private)
+        # remembered, because the event may leave its calendar one day and stay in the list of hidden ones
+        fresh = [k for k, entry in data.items() if entry.get("title") and not entry.get("private") and is_private(k)]
+        if fresh:
+            with _ov_lock:
+                data = load_overrides()
+                for k in fresh:
+                    if k in data:
+                        data[k]["private"] = True
+                write_json(OVERRIDES_PATH, data)
+    return {k: dict(entry, title=busy) if busy and entry.get("private") and entry.get("title") else entry for k, entry in data.items()}
+
+
+def public_board(cfg, data=None):
+    """What the screen gets. A countdown keeps the title of the event it was made from, but not when that's private."""
+    b, busy = data or load_board(), busy_word(cfg)
+    c = b.get("countdown") or {}
+    if c.get("mode") == "filter" or not c.get("label"):
+        return b
+    if not c.get("private"):
+        for cal in cfg.get("calendars", []):
+            src = (cal.get("ics") or "").strip()
+            cached = src and _cached_ics(src)
+            private = _private_uids(cached[1]) if cached else ()
+            if private and any(str(ev.get("SUMMARY", "")).strip()[:60] == c["label"].strip()[:60] for ev in cached[1] if (ev.get("UID") or _no_uid(ev)) in private):
+                c["private"] = True
+                with _board_lock:  # remembered, because the event may leave its calendar before the day comes
+                    now = load_board()
+                    if (now.get("countdown") or {}).get("label") == c["label"]:
+                        now["countdown"]["private"] = True
+                        write_json(BOARD_PATH, now)
+                break
+    return dict(b, countdown=dict(c, label=busy)) if busy and c.get("private") else b
 
 
 def save_override(body):
@@ -4224,7 +4264,7 @@ def save_override(body):
                 entry["title"] = str(body.get("title") or "")[:200]
                 entry["date"] = str(body.get("date") or "")[:40]
             else:
-                for k in ("hidden", "title", "date"):
+                for k in ("hidden", "title", "date", "private"):
                     entry.pop(k, None)
         if entry:
             data[key] = entry
@@ -4785,7 +4825,7 @@ class Handler(SimpleHTTPRequestHandler):
             except (KeyError, ValueError) as e:
                 return self.send_json({"error": f"Could not save: {e}"}, 400)
         if path == "/api/board":
-            return self.send_json({"board": save_board(body)})
+            return self.send_json({"board": public_board(cfg, save_board(body))})
         if path == "/api/bugreport":
             if not is_dev_build():
                 return self.send_json({"error": "Bug reports are only on Dev builds."}, 404)
@@ -4945,7 +4985,7 @@ class Handler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/overrides":
             return self.send_json({"overrides": public_overrides(cfg)})
         if parsed.path == "/api/board":
-            return self.send_json({"board": load_board()})
+            return self.send_json({"board": public_board(cfg)})
         if parsed.path == "/api/alerts":
             return self.send_json(weather_alerts(cfg))
         if parsed.path in ("/api/update", "/api/backups"):

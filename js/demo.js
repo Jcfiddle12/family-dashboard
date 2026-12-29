@@ -7,7 +7,7 @@ Object.assign(cfg,{
   flights:{radius_miles:10,refresh_seconds:15,source:"online"},
   night_dim:{enabled:true,start:"22:30",end:"06:30"},
   calendar_refresh_minutes:10,
-  version:"1.4.2",update_channel:"live",installed:new Date(Date.now()-3*864e5).toISOString(),checked:"Checked 3:12 AM, you're up to date",
+  version:window.BUILD_NOTES?BUILD_NOTES.version:"",update_channel:"live",installed:new Date(Date.now()-3*864e5).toISOString(),checked:"Checked 3:12 AM, you're up to date",
   filters:[{name:"Trips",color:"#4f8cff",emoji:"✈️"},{name:"Appointments",color:"#c2412d",emoji:"🏥"}]
 });
 /* ---------- demo data (used when opened as a file or with ?demo) ---------- */
@@ -30,9 +30,9 @@ function demoEvents(rs,re){
   at(2,18,30,120,"Date night",'Shared',"Reservation at 6:30");
   at(3,16,0,45,"Hair appointment",'Sam');
   at(3,16,30,45,"Video call with the bank",'Sam');  // overlaps the hair appointment
-  at(5,19,0,120,"Book club",'Sam',"Sarah's place");
-  all(15,3,"Fredericksburg cabin",'Family');
-  at(6,19,0,150,"Dinner with the Millers",'Alex',"Downtown");at(6,19,0,150,"Dinner with the Millers",'Sam');
+  at(5,19,0,120,"Book club",'Sam',"Chris's place");
+  all(15,3,"Cabin weekend",'Family');
+  at(6,19,0,150,"Dinner with the neighbors",'Alex',"Downtown");at(6,19,0,150,"Dinner with the neighbors",'Sam');
   at(0,11,0,90,"Brunch",'Shared');
   at(6,13,0,240,"Friends over for dinner",'Shared',"Home");
   all(12,1,"Christmas Eve",'US Holidays');all(13,1,"Christmas Day",'US Holidays');all(19,1,"New Year's Eve",'US Holidays');all(20,1,"New Year's Day",'US Holidays');
@@ -75,7 +75,7 @@ var demoHue={paired:true,bridge_ip:"192.168.1.20",chosen:[],
   if(on.length){var a=[0,0,0];on.forEach(function(b){for(var i=0;i<3;i++)a[i]+=parseInt(b.color.substr(1+i*2,2),16)});r.color="#"+a.map(function(v){return ("0"+Math.round(v/on.length).toString(16)).slice(-2)}).join("")}else r.color="#ffd59a"})})();
 var demoAlerts=[{id:"demo-wind",event:"Wind Advisory",severity:"Moderate",headline:"Wind Advisory issued for Travis County",ends:new Date(Date.now()+5*36e5).toISOString(),sender:"NWS Austin/San Antonio TX",
   description:"* WHAT...South winds 20 to 30 mph with gusts up to 45 mph.\n\n* WHERE...Travis and Williamson counties.\n\n* IMPACTS...Gusty winds could blow around unsecured objects.",instruction:"Use extra caution when driving, especially in high profile vehicles. Secure outdoor objects."}];
-var demoOverrides={"Family|e-Fredericksburg cabin-15":{filters:["Trips"]},"Sam|e-Hair appointment-3":{filters:["Appointments"]}};
+var demoOverrides={"Family|e-Cabin weekend-15":{filters:["Trips"]},"Sam|e-Hair appointment-3":{filters:["Appointments"]}};
 var demoFamily=[],demoLog=[],demoSeq=1;
 var demoPeople=[{name:"Alex",color:"#4f8cff",emails:["alex@example.com"]},{name:"Sam",color:"#e0569b",emails:["sam@example.com"]}];
 var demoAllowed=[];

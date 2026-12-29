@@ -94,8 +94,8 @@ Set it up in Settings, Email:
 Who it's for: the person who forwarded it, unless the subject has a tag
 like [Sam], @Sam or #Sam. [Everyone], [Both], [Family] and [All] mean
 everyone. Only people's addresses and "other allowed senders" are read,
-and only when the mail service confirms the sender. Everyone else is ignored
-and never read. An automatic reply can be turned on in Settings, Email (at
+and only when the mail service confirms the sender (Gmail always checks).
+Everyone else is ignored and never read. An automatic reply can be turned on in Settings, Email (at
 most 10 a day). Newsletters and no-reply senders never get one.
 Forward an updated or cancelled invite and the event changes or goes away.
 It reads calendar invites exactly, and finds dates in plain text such as

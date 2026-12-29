@@ -404,7 +404,7 @@ function widgetSettingsHTML(name){
       (fl.length?'<div class="seg" id="cdMode"><button type="button" data-cdmode="date" class="'+(isF?"":"on")+'">A date</button><button type="button" data-cdmode="filter" class="'+(isF?"on":"")+'">Next in a filter</button></div>':"")+
       '<div id="cdDate"'+(isF?" hidden":"")+'><div class="two"><label>What<input type="text" id="cdLabel" maxlength="60" value="'+esc(c.label||"")+'" placeholder="Europe trip"></label><label>Date<input type="date" id="cdDateIn" value="'+esc((c.date||"").slice(0,10))+'"></label></div>'+
         '<div class="k3">Icon</div><div class="emo" id="cdEmo">'+["","✈️","🧳","🏖️","🎂","🎉","💍","🎄","🎓","⚽","🏠","❤️"].map(function(x){return '<button type="button" class="'+(x?"":"none")+'" data-cdemo="'+x+'" aria-pressed="'+((c.emoji||"")===x)+'">'+(x||"None")+'</button>'}).join("")+'</div></div>'+
-      (fl.length?'<div id="cdFilter"'+(isF?"":" hidden")+'><label>Count down to the next event tagged<select id="cdFilterIn">'+fl.map(function(f){return '<option'+(f.name===c.filter?" selected":"")+'>'+esc(f.name)+'</option>'}).join("")+'</select></label></div>':"")+
+      (fl.length?'<div id="cdFilter"'+(isF?"":" hidden")+'><label>Count down to the next event tagged<select id="cdFilterIn">'+fl.map(function(f){return '<option value="'+esc(f.name)+'"'+(f.name===c.filter?" selected":"")+'>'+esc(f.name)+'</option>'}).join("")+'</select></label></div>':"")+
       '<button type="button" class="btn primary" id="cdSave">Save countdown</button><div class="dr-note">Tip: tap any event and choose "Count down to this".</div></div>';
   }
   if(name==="world"){

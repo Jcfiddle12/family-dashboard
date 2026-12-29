@@ -79,7 +79,13 @@ Small updates approved by JC on Dec 20, 2026 (all done):
   - Done when: the lines show and Refresh brings in new ones.
 
 ### 1.4.3: Safety and fixes
-Approved by JC on Dec 28, 2026, from the Dec 28 review. No new features. @@LIST@@
+Approved by JC on Dec 28, 2026, from the Dec 28 review. No new features. The full list is in CHANGELOG.md.
+- **Privacy and security:** only the dashboard's own device can open it unless Settings allows others; the phones' calendar link has a key; mail connections and senders are checked; updates need https, a checksum and the right version, and never install from Downloads overnight; other websites are kept out; flight feeds and the forecast get a rounded place; private events show as Busy.
+- **Reliability:** a calendar never empties itself when its link answers with something else; invites are matched by their ID; people, calendars and filters have permanent ids, so renames keep everything; emails are never added twice or lost; one settings change at a time; repeating events are read much faster.
+- **Screen:** a fuller month view, pop-ups in front of full screen cards, clear messages when a save fails, narrow and upright screens.
+- **One test command:** `python3 tests/run_all.py`.
+- Done when: every check passes, and updates from 1.4, 1.4.1 and 1.4.2 keep every setting.
+- **For the phone page (3.1):** other devices are kept out in one place (`kept_out` in server.py). The phone page has to go through its PIN there, for every address and method.
 
 ## v3.0 (Sun Feb 7, 2027), built up over three Sundays
 

@@ -116,6 +116,7 @@ class TimeZones(Case):
 
     def invite(self, tzid):
         msg = email.message.EmailMessage()
+        msg["Authentication-Results"] = "mx.google.com; dmarc=pass header.from=example.com"
         msg["From"], msg["Subject"] = "alex@example.com", "Practice"
         msg.set_content("See the invite")
         msg.add_attachment(("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:p\r\nSUMMARY:Practice\r\nDTSTART%s:20260105T180000\r\nDTEND%s:20260105T190000\r\n"

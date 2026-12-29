@@ -119,6 +119,7 @@ button.custom::after{content:"";position:absolute;inset:10px;border-radius:50%;b
   <button class="btn primary" id="next">Next</button>
 </div></div>
 
+<script src="js/notes.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/wheel.js"></script>
 <script>
@@ -175,9 +176,9 @@ const api = {
   huePair: ip => DEMO ? Promise.resolve((DEMO_HUE.paired = true, { ok: true })) : post('/api/hue/pair', { ip }),
   hueRooms: ids => DEMO ? Promise.resolve((DEMO_HUE.chosen = ids, DEMO_HUE)) : post('/api/hue/rooms', { rooms: ids }),
   hueForget: () => DEMO ? Promise.resolve((DEMO_HUE.paired = false, { ok: true })) : post('/api/hue/forget', {}),
-  updCheck: () => DEMO ? Promise.resolve({ current: '1.4.2', available: null, checked: `Checked ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}, you're up to date` }) : getJSON('/api/update'),
+  updCheck: () => DEMO ? Promise.resolve({ current: BUILD_NOTES.version, available: null, checked: `Checked ${new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}, you're up to date` }) : getJSON('/api/update'),
   updApply: () => DEMO ? Promise.resolve({ ok: false, error: 'Nothing to install in sample mode.' }) : post('/api/update', {}),
-  backups: () => DEMO ? Promise.resolve({ version: '1.4.2', backups: [{ name: 'backup-2026-12-18.zip', time: new Date(Date.now() - 16 * 36e5).toISOString() }, { name: 'backup-2026-12-17.zip', time: new Date(Date.now() - 40 * 36e5).toISOString() }] }) : getJSON('/api/backups'),
+  backups: () => DEMO ? Promise.resolve({ version: BUILD_NOTES.version, backups: [{ name: 'backup-2026-12-18.zip', time: new Date(Date.now() - 16 * 36e5).toISOString() }, { name: 'backup-2026-12-17.zip', time: new Date(Date.now() - 40 * 36e5).toISOString() }] }) : getJSON('/api/backups'),
   backupNow: () => DEMO ? Promise.resolve({ ok: true, backups: [{ name: 'backup-now-120000.zip', time: new Date().toISOString() }] }) : post('/api/backups', {}),
   restore: name => DEMO ? Promise.resolve({ ok: true }) : post('/api/backups/restore', { name }),
   exportSettings: () => DEMO ? Promise.resolve({ ok: false, error: 'Nothing to export in sample mode.' }) : post('/api/backups/export', {}),
@@ -551,6 +552,8 @@ function problems() {
   if (name === 'calendars') {
     const unnamed = S.calendars.find(c => c.source !== 'dashboard' && c.ics && !c.name);
     if (unnamed) return 'Give each calendar a name, like "Alex Work" or "Sam".';
+    const low = S.calendars.filter(c => c.source === 'dashboard' || c.ics).map(c => (c.name || '').toLowerCase());
+    if (low.some((n, i) => low.indexOf(n) !== i)) return 'Two calendars have the same name.';
     const bad = S.calendars.find(c => c.source !== 'dashboard' && c.ics && !/^(https?|webcal):\/\//i.test(c.ics));
     if (bad) return `The link for "${bad.name || 'a calendar'}" should start with https:// or webcal://`;
     S.calendars = S.calendars.filter(c => c.source === 'dashboard' || c.ics);

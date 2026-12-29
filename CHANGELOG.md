@@ -3,20 +3,19 @@
 Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
 
 ## 1.4.3 (Dev, Jan 3, 2027)
-A safety and fixes build. Nothing you have set up changes.
-
+- A safety and fixes build. Everything you have set up is kept.
 - The dashboard now only opens on its own device. If you also open it on a phone, laptop or second screen, turn that on once in Settings, Calendars: "Other devices on your Wi-Fi can open the dashboard".
 - The Family calendar link for phones now has a private key in it. Settings, Calendars shows the new link. Phones that already follow the calendar keep working until you turn the old link off there.
 - The month shows about twice as many events when it's busy, and no label is cut off. What doesn't fit is a small +N by the date; tap it to open the day. Card colors and Refresh moved to the end of the filter row.
-- Private events on linked calendars show as Busy. Turn it off in Settings, Screen.
-- Emails are only read when your mail service confirms who sent them. The others wait in the Inbox. Mail connections are checked too, and nobody else's emails are opened.
+- Private events on linked calendars show as Busy, also in the countdown. Turn it off in Settings, Screen.
+- Emails are only read when your mail service confirms who sent them. The others wait in the Inbox. (Some mail services never say; with those, nothing changes.) Mail connections are checked too, and nobody else's emails are opened.
 - Automatic replies to unknown senders are off for new setups. If you have them on, there are at most 10 a day.
-- Forwarding an updated invite changes the event instead of adding a second one, and a cancelled invite removes it. An email is never added twice, or lost when saving fails.
+- From now on, forwarding an updated invite changes the event instead of adding a second one, and a cancelled invite removes it. This works for invites forwarded after this update. An email is never added twice, or lost when saving fails.
 - Dates in emails are read better: time zones, evenings past midnight, due dates and nicely designed emails.
 - Calendars keep their events when a link answers with an error page or half a file, and the health light says so.
 - Renaming a person, calendar or filter keeps their events, colors, hidden events and filters.
 - Large calendars open much faster.
-- Planes are only looked up while the Flights card is on the board and the screen is awake. Flight feeds and the forecast get a rounded location, not your exact address.
+- Planes are only looked up while the Flights card is on the board and the screen is awake. Flight feeds and the forecast get a rounded location, not your exact address. Weather alerts still use a closer one, because storm warnings follow exact outlines.
 - Updates are checked more strictly, and a zip in Downloads never installs by itself. If the storage fills up during an update, your version stays.
 - Other websites open in the same browser can't reach the dashboard at all. The map for planes is part of the app now.
 - Anything you open from a full screen card comes up in front of it.

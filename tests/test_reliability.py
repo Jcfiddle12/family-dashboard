@@ -348,6 +348,25 @@ class Calendars(base.Case):
         self.cfg["private_busy"] = False
         self.assertEqual(self.show()[0], ["Surprise party", "Checkup", "Practice", "Therapy", "Therapy moved", "No number"])
 
+    def test_a_private_title_stays_away_from_the_countdown(self):
+        s = self.s
+        self.body = feed(*self.PRIVATE)
+        put(self.dir, "board.json", {"countdown": {"mode": "date", "label": "Surprise party", "date": "2026-07-06"}})
+        put(self.dir, "overrides.json", {"School|u0|2026-07-06": {"hidden": True, "title": "Surprise party"}})
+        self.show()
+        self.assertEqual(s.public_board(self.cfg)["countdown"]["label"], "Busy")
+        self.assertEqual(s.public_board(self.cfg, s.save_board({"note": {"text": "Milk"}}))["countdown"]["label"], "Busy")
+        s.public_overrides(self.cfg)
+        self.cfg["calendars"] = SETUP["calendars"][:1]  # the event is gone from the calendar, or the calendar from the dashboard
+        self.assertEqual(s.public_board(self.cfg)["countdown"]["label"], "Busy")
+        self.assertEqual([v["title"] for v in s.public_overrides(self.cfg).values()], ["Busy"])
+        self.cfg["private_busy"] = False
+        self.assertEqual(s.public_board(self.cfg)["countdown"]["label"], "Surprise party")
+        self.assertEqual([v["title"] for v in s.public_overrides(self.cfg).values()], ["Surprise party"])
+        self.cfg["private_busy"] = True
+        s.save_board({"countdown": {"mode": "date", "label": "Beach", "date": "2026-07-20"}})
+        self.assertEqual(s.public_board(self.cfg)["countdown"]["label"], "Beach")
+
     def test_hiding_and_coloring_private_events(self):
         s = self.s
         self.body = feed(*self.PRIVATE).replace("UID:u1\r\n", "")
@@ -389,7 +408,8 @@ def mail(subject, body="", sender="alex@example.com", ics=(), page=None, **heade
 class MailCase(base.Case):
     def setUp(self):
         super().setUp()
-        self.cfg = dict(SETUP, email_inbox=dict(SETUP["email_inbox"], enabled=True))
+        # a mail service that never says what it found, so most tests can leave that out; Senders has the rest
+        self.cfg = dict(SETUP, email_inbox=dict(SETUP["email_inbox"], enabled=True, imap_host="mail.example.org"))
         put(self.dir, "config.json", self.cfg)
 
     def take(self, *args, **details):
@@ -458,7 +478,7 @@ class Senders(MailCase):
                 ("mx.google.com; dmarc=fail header.from=example.com; dkim=pass header.i=@example.com", "fail"),
                 ("mail.example.org; none", "none"), ("mail.example.org; auth=pass smtp.auth=alex", "none")):
             self.assertEqual(self.confirmed(results), want, results)
-        self.assertEqual(self.s.confirmed_sender(mail("x"), "alex@example.com"), "none")  # like one from the dashboard's own address
+        self.assertEqual(self.s.confirmed_sender(mail("x"), "alex@example.com"), "missing")  # like one from the dashboard's own address
         self.assertEqual(self.confirmed("x; spf=pass smtp.mailfrom=evil.co.uk", "alex@example.co.uk"), "fail")
         self.assertEqual(self.confirmed("x; spf=pass smtp.mailfrom=co.uk", "alex@example.co.uk"), "fail")
 
@@ -506,8 +526,17 @@ class Senders(MailCase):
 
     def test_a_confirmed_email_is_read(self):
         self.assertEqual(self.take("Dentist January 12 at 9am", Authentication_Results=GMAIL_PASS), "added")
-        self.assertEqual(self.take("Haircut January 13 at 9am"), "added")  # the service said nothing
+        self.assertEqual(self.take("Haircut January 13 at 9am"), "added")  # a service that never says anything
         self.assertEqual(len(self.family()["events"]), 2)
+
+    def test_when_the_service_says_nothing(self):
+        self.assertEqual(self.take("Dentist January 12 at 9am", Authentication_Results="mail.example.org; none"), "unverified")
+        for host in ("imap.gmail.com", "", None):  # Gmail always checks what comes from outside
+            self.cfg["email_inbox"].update(imap_host=host, allowed_senders=["dashboard@example.com"])
+            self.assertEqual(self.take("Haircut January 13 at 9am"), "unverified")
+            self.assertEqual(self.take("Haircut January 13 at 9am", sender="dashboard@example.com"), "added")  # sent from its own address
+        self.cfg["email_inbox"]["imap_host"] = "imap.gmail.com.example.net"
+        self.assertEqual(self.take("Haircut January 14 at 9am"), "added")
 
     def test_a_stranger_is_never_read(self):
         box = Mailbox(mail("Buy this January 12 at 9am", "Secret text", "x@evil.example.net", Authentication_Results=GMAIL_PASS))
