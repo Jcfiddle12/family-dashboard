@@ -280,6 +280,7 @@ var I18N = (function () {
     "Often the date or time on this device is wrong, or the Wi-Fi has a sign-in page. No password is sent and no email is read until it's right.": "A menudo la fecha o la hora de este dispositivo está mal, o el Wi-Fi tiene una página de inicio de sesión. No se envía la contraseña ni se lee ningún correo hasta que esté bien.",
     "An email couldn't be saved": "No se pudo guardar un correo",
     "This device's storage may be full. The email stays unread and is tried again every few minutes.": "Puede que el almacenamiento de este dispositivo esté lleno. El correo queda sin leer y se vuelve a intentar cada pocos minutos.",
+    "Couldn't save. This device's storage may be full.": "No se pudo guardar. Puede que el almacenamiento de este dispositivo esté lleno.",
     "This device's storage is full.": "El almacenamiento de este dispositivo está lleno.",
     "Time zone data is missing": "Faltan los datos de zonas horarias",
     "Events from other time zones can show at the wrong hour. Run the installer again on this device, then restart it.": "Los eventos de otras zonas horarias pueden mostrarse a otra hora. Vuelve a ejecutar el instalador en este dispositivo y luego reinícialo.",

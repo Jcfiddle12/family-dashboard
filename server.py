@@ -9,6 +9,7 @@ Standard library only. Run:  python server.py
 Then open http://localhost:8765 (it opens automatically by default).
 """
 
+import contextlib
 import copy
 import functools
 import gzip
@@ -2022,7 +2023,7 @@ EVERYONE_WORDS = ("everyone", "both", "family", "all", "us")
 
 
 def get_people(cfg):
-    return [{"name": p.get("name", "").strip(), "color": p.get("color", "#4f8cff"),
+    return [{"id": p.get("id"), "name": p.get("name", "").strip(), "color": p.get("color", "#4f8cff"),
              "emails": [e.strip().lower() for e in p.get("emails", []) if e.strip()]}
             for p in cfg.get("people", []) if p.get("name", "").strip()]
 
@@ -2438,8 +2439,122 @@ def clean_people(people_in):
             e = str(e).strip().lower()
             if EMAIL_RE.match(e) and e not in emails:
                 emails.append(e)
-        people.append({"name": name, "color": color, "emails": emails[:10]})
+        people.append({"id": p.get("id"), "name": name, "color": color, "emails": emails[:10]})
     return people
+
+
+# ---- permanent ids, so that a new name isn't taken for a new person, calendar or filter ----
+
+NAMED = {  # what Settings can change in each; anything else in there is kept as it is
+    "people": ("id", "name", "color", "emails"), "calendars": ("id", "name", "color", "ics", "source", "quiet", "person"),
+    "filters": ("id", "name", "color", "emoji")}
+
+
+def _new_id():
+    return uuid.uuid4().hex[:8]
+
+
+def settle_ids(kind, items, old):
+    """Finds the old entry each new one stands for: by id, or for a page from before there were ids by link or
+    name (only the Family calendar has a source). Gives new ones an id. Returns the new names, {old name: new name}."""
+    left, renamed = [o for o in old or [] if isinstance(o, dict)], {}
+
+    def take(item, key):
+        found = next((n for n, o in enumerate(left) if item.get(key) and o.get(key) == item[key]), None)
+        if found is None:
+            return False
+        o = left.pop(found)
+        item["id"] = o.get("id") or _new_id()
+        for k, v in o.items():
+            if k not in NAMED[kind]:
+                item.setdefault(k, v)
+        if o.get("name") and o["name"] != item["name"]:
+            renamed[o["name"]] = item["name"]
+        return True
+    todo = list(items)
+    for key in ("id", "ics", "source", "name"):
+        todo = [i for i in todo if not take(i, key)]
+    for item in todo:
+        item["id"] = _new_id()
+    return renamed
+
+
+def give_ids(cfg):
+    """Once, at the first start of 1.4.3: ids for everyone and everything set up before, after a backup."""
+    def missing(c):
+        return [x for kind in NAMED for x in c.get(kind) or [] if isinstance(x, dict) and not x.get("id")]
+    if not cfg.get("setup_complete") or not missing(cfg):
+        return cfg
+    try:
+        backup_now("before-update")
+        with _config_lock:
+            new = load_config()
+            for x in missing(new):
+                x["id"] = _new_id()
+            write_config(new)
+        return new
+    except Exception as e:  # everything still works by name; the next start tries again
+        _log("Couldn't give people and calendars their ids: %s" % e)
+        return cfg
+
+
+@contextlib.contextmanager
+def carried_names(old_calendars, people=None, calendars=None, filters=None):
+    """What the family saved under a person's, a calendar's or a filter's old name goes along to the new one:
+    whose event it is, colors, hidden events, filter tags and the countdown. All at once, so two can trade
+    names. Save the settings inside it: if that fails, everything is put back."""
+    with _family_lock, _ov_lock, _board_lock:
+        files = []  # (path, before, after, indent)
+        if people:
+            before = _load_family()
+            after = copy.deepcopy(before)
+            for e in after["events"] + after["inbox_log"]:
+                if e.get("person") in people:
+                    e["person"] = people[e["person"]]
+            files.append((FAMILY_PATH, before, after, 2))
+        if calendars or filters:
+            before = load_overrides()
+            names = [c.get("name", "Calendar") for c in old_calendars or []]
+            after = _rekeyed(before, lambda key: _renamed_key(key, names, calendars or {}))
+            for key in before:
+                if names.count(_calendar_of(key, names)) > 1:  # another calendar still has the old name, and it could be that one's
+                    after.setdefault(key, before[key])
+            for key, entry in after.items():
+                if filters and entry.get("filters"):
+                    after[key] = dict(entry, filters=list(dict.fromkeys(filters.get(n, n) for n in entry["filters"])))
+            files.append((OVERRIDES_PATH, before, after, 1))
+        if filters:
+            before = read_data(BOARD_PATH)
+            after = copy.deepcopy(before)
+            if (after.get("countdown") or {}).get("filter") in filters:
+                after["countdown"]["filter"] = filters[after["countdown"]["filter"]]
+            files.append((BOARD_PATH, before, after, 1))
+        written = []
+        try:
+            for path, before, after, indent in files:
+                if after != before:
+                    write_json(path, after, indent)
+                    written.append((path, before, indent))
+            yield
+        except BaseException:
+            for path, before, indent in written:
+                try:
+                    write_json(path, before, indent)
+                except OSError as e:
+                    _log("Couldn't put %s back: %s" % (os.path.basename(path), e))
+            raise
+
+
+def _calendar_of(key, names):
+    """Which calendar an on-screen change belongs to. Keys are calendar|event or calendar|event|start, and card|widget for cards."""
+    if key.startswith("card|") and key[5:] in WIDGETS:
+        return None
+    return next((n for n in sorted(names, key=len, reverse=True) if key.startswith(n + "|")), None)
+
+
+def _renamed_key(key, names, renamed):
+    name = _calendar_of(key, names)
+    return renamed[name] + key[len(name):] if name in renamed else key
 
 
 @changes_config
@@ -2452,9 +2567,14 @@ def save_people(people_in, senders_in):
         e = str(e).strip().lower()
         if EMAIL_RE.match(e) and e not in taken and e not in senders:
             senders.append(e)
+    renamed = settle_ids("people", people, cfg.get("people"))
+    for c in cfg.get("calendars") or []:
+        if c.get("person") in renamed:
+            c["person"] = renamed[c["person"]]
     cfg["people"] = people
     cfg.setdefault("email_inbox", {})["allowed_senders"] = senders
-    write_config(cfg)
+    with carried_names(cfg.get("calendars"), people=renamed):
+        write_config(cfg)
     return cfg
 
 
@@ -3833,14 +3953,19 @@ def load_overrides():
     return read_data(OVERRIDES_PATH)
 
 
+def _rekeyed(old, new_key):
+    """On-screen changes under the keys new_key(old key) gives. A moved one counts more than what was there."""
+    data = {}
+    for key, entry in old.items():
+        to = new_key(key)
+        data[to] = dict(data.get(to, {}), **entry) if to != key else dict(entry, **data.get(to, {}))
+    return data
+
+
 def rekey_overrides(new_key):
-    """Moves on-screen changes to the keys new_key(old key) gives. All at once, so two names can trade places."""
     with _ov_lock:
         old = load_overrides()
-        data = {}
-        for key, entry in old.items():
-            to = new_key(key)
-            data[to] = dict(data.get(to, {}), **entry) if to != key else dict(entry, **data.get(to, {}))
+        data = _rekeyed(old, new_key)
         if list(data) != list(old):
             write_json(OVERRIDES_PATH, data)
         return data
@@ -4005,7 +4130,7 @@ def clean_filters(items):
             continue
         seen.add(name.lower())
         color = f.get("color") if HEX_RE.match(str(f.get("color") or "")) else ""
-        out.append({"name": name, "color": color, "emoji": _clean_str(f.get("emoji"), 8)})
+        out.append({"id": f.get("id"), "name": name, "color": color, "emoji": _clean_str(f.get("emoji"), 8)})
     return out[:20]
 
 
@@ -4037,6 +4162,7 @@ def save_setup(new):
             cfg["timezone"] = tz
 
     people = clean_people(new.get("people"))
+    new_people = settle_ids("people", people, cfg.get("people"))
     cfg["people"] = people
     person_names = {p["name"] for p in people}
 
@@ -4046,7 +4172,7 @@ def save_setup(new):
         color = c.get("color") if HEX_RE.match(str(c.get("color", ""))) else "#4f8cff"
         if c.get("source") == "dashboard":
             if family is None:
-                family = {"name": name or "Family", "color": color, "source": "dashboard"}
+                family = {"id": c.get("id"), "name": name or "Family", "color": color, "source": "dashboard"}
                 if c.get("quiet"):
                     family["quiet"] = True
                 cals.append(family)
@@ -4057,14 +4183,17 @@ def save_setup(new):
         if not re.match(r"^(https?|webcal)://", link, re.I):
             errors.append(f'The link for "{name or "a calendar"}" should start with https:// or webcal://')
             continue
-        entry = {"name": name or "Calendar", "color": color, "ics": link}
+        entry = {"id": c.get("id"), "name": name or "Calendar", "color": color, "ics": link}
         if c.get("quiet"):
             entry["quiet"] = True
-        if c.get("person") in person_names:
-            entry["person"] = c["person"]
+        who = c.get("person")
+        who = who if who in person_names else new_people.get(who)  # a page that still sends the old name
+        if who:
+            entry["person"] = who
         cals.append(entry)
     if family is None:
         cals.insert(0, {"name": "Family", "color": "#2bb673", "source": "dashboard"})
+    old_cals, new_cals, new_filters = cfg.get("calendars"), settle_ids("calendars", cals, cfg.get("calendars")), {}
     cfg["calendars"] = cals
 
     old_inbox = cfg.get("email_inbox", {})
@@ -4119,7 +4248,9 @@ def save_setup(new):
         else:
             cfg["update_url"] = u
     if "filters" in new:
-        cfg["filters"] = clean_filters(new.get("filters"))
+        filters = clean_filters(new.get("filters"))
+        new_filters = settle_ids("filters", filters, cfg.get("filters"))
+        cfg["filters"] = filters
 
     nd = new.get("night_dim") or {}
     night = dict(cfg.get("night_dim", {}))
@@ -4133,7 +4264,12 @@ def save_setup(new):
     if errors:
         return None, errors
     cfg["setup_complete"] = True
-    write_config(cfg)
+    try:
+        with carried_names(old_cals, new_people, new_cals, new_filters):
+            write_config(cfg)
+    except OSError as e:
+        _log("Settings couldn't be saved: %s" % e)
+        return None, ["Couldn't save. This device's storage may be full."]
     apply_timezone(cfg)
     with _ics_lock:
         _ics_cache.clear()
@@ -4553,6 +4689,7 @@ def main():
         return
     tidy_temp_files()
     cfg = check_settings_file()
+    cfg = give_ids(cfg)
     if not cfg.get("setup_complete"):
         whats_new_seen()  # nothing is new on a new tablet
     apply_timezone(cfg)

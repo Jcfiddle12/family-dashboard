@@ -704,6 +704,11 @@ class WhatsNew(Case):
         self.assertFalse(s.whats_new())
 
 
+def without_ids(cfg):
+    """The settings without the ids 1.4.3 gives everyone and everything."""
+    return dict(cfg, **{kind: [{k: v for k, v in x.items() if k != "id"} for x in cfg[kind]] for kind in ("people", "calendars", "filters") if kind in cfg})
+
+
 class Running(unittest.TestCase):
     """A real dashboard, started and restarted the way the tablet does it."""
 
@@ -779,7 +784,9 @@ class Running(unittest.TestCase):
         self.fail("version %s didn't show up:\n%s" % (version, open(os.path.join(self.tmp, "log")).read()[-2000:]))
 
     def check_kept(self):
-        self.assertEqual(get(self.app, "config.json"), self.cfg)
+        cfg = get(self.app, "config.json")
+        self.assertEqual(without_ids(cfg), self.cfg)
+        self.assertEqual(len({x["id"] for kind in ("people", "calendars", "filters") for x in cfg[kind]}), 5)
         for name, data in DATA.items():
             self.assertEqual(get(self.app, name), data, name)
         self.assertEqual([p["name"] for p in self.call("GET", "/api/people")[1]["people"]], ["Alex", "Sam"])

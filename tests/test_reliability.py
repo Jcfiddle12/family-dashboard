@@ -967,12 +967,136 @@ class DateReader(base.Case):
             self.assertEqual(self.read("Note", "January 13, 1:00 PM ET"), "2027-01-13 13:00-14:00")
 
 
+class Renames(MailCase):
+    def setUp(self):
+        super().setUp()
+        put(self.dir, "config.json", dict(self.cfg, extra="kept", filters=SETUP["filters"] + [{"name": "School", "color": "", "emoji": "", "later": 1}],
+                                          people=[dict(p, later=2) for p in SETUP["people"]], calendars=SETUP["calendars"] + [
+                                              {"name": "Sam Work", "color": "#222222", "ics": "http://127.0.0.1:1/sam.ics", "person": "Sam", "later": 3}]))
+        put(self.dir, "family_calendar.json", {"events": [dict(base.FAMILY["events"][0], id=i, person=p) for i, p in (("aaaaaa", "Alex"), ("bbbbbb", "Sam"), ("cccccc", "Everyone"), ("dddddd", "Pat"))],
+                                               "inbox_log": [{"id": "ffffff", "status": "review", "person": "Sam", "subject": "x"}], "later": 4})
+        put(self.dir, "overrides.json", {"Our Family|bbbbbb": {"color": "#ff0000"}, "Alex Work|u1|2026-07-06": {"hidden": True, "title": "T"}, "Alex Work|u1": {"filters": ["Trips", "School"]},
+                                         "Sam Work|u1": {"emoji": "x"}, "card|note": {"color": "#00ff00"}, "Old|u1": {"filters": ["Gone"]}})
+        put(self.dir, "board.json", dict(base.BOARD, countdown={"mode": "filter", "filter": "Trips", "label": ""}, later=5))
+        self.s.give_ids(self.s.load_config())
+
+    def page(self):
+        """What the Settings page has loaded, and sends back."""
+        return self.s.setup_view(self.s.load_config())
+
+    def everything(self):
+        return {f: get(self.dir, f) for f in ("config.json", "family_calendar.json", "overrides.json", "board.json")}
+
+    def who(self):
+        return [e["person"] for e in self.family()["events"]]
+
+    def test_ids_are_given_once_after_a_backup(self):
+        cfg = get(self.dir, "config.json")
+        ids = [x["id"] for kind in ("people", "calendars", "filters") for x in cfg[kind]]
+        self.assertEqual((len(set(ids)), cfg["extra"], get(self.dir, "config.backup.json")), (7, "kept", cfg))
+        self.assertEqual([p.get("later") for p in cfg["people"]], [2, 2])
+        backups = os.listdir(self.s.BACKUP_DIR)
+        self.assertEqual(len(backups), 1)
+        self.s.give_ids(self.s.load_config())
+        self.assertEqual((os.listdir(self.s.BACKUP_DIR), get(self.dir, "config.json")), (backups, cfg))
+        blank = get(base.REPO, "config.json")
+        self.assertEqual(self.s.give_ids(json.loads(json.dumps(blank))), blank)  # the wizard isn't done yet
+        put(self.dir, "config.json", SETUP)
+        with mock.patch.object(self.s, "backup_now", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.s.give_ids(self.s.load_config()), SETUP)  # never without the backup, and never stops the start
+
+    def test_saving_without_changes_changes_nothing(self):
+        before = self.everything()
+        for _ in range(2):
+            self.assertEqual(self.s.save_setup(self.page())[1], [])
+            self.s.save_people(self.s.get_people(self.s.load_config()), ["chris@example.com"])
+        after = self.everything()
+        self.assertEqual({k: v for k, v in after["config.json"].items() if k in ("people", "calendars", "filters", "extra", "hue")},
+                         {k: v for k, v in before["config.json"].items() if k in ("people", "calendars", "filters", "extra", "hue")})
+        self.assertEqual([after[f] for f in list(after)[1:]], [before[f] for f in list(before)[1:]])
+
+    def test_new_names_go_everywhere(self):
+        page = self.page()
+        page["people"][1]["name"] = page["calendars"][2]["person"] = "Samantha"
+        page["calendars"][0]["name"], page["calendars"][1]["name"] = "Home", "Office"
+        page["filters"][0]["name"] = "Travel"
+        self.assertEqual(self.s.save_setup(page)[1], [])
+        now = self.everything()
+        self.assertEqual(self.who(), ["Alex", "Samantha", "Everyone", "Pat"])
+        self.assertEqual(self.log()[0]["person"], "Samantha")
+        self.assertEqual([c.get("person") for c in now["config.json"]["calendars"]], [None, "Alex", "Samantha"])
+        self.assertEqual(now["overrides.json"], {"Home|bbbbbb": {"color": "#ff0000"}, "Office|u1|2026-07-06": {"hidden": True, "title": "T"}, "Office|u1": {"filters": ["Travel", "School"]},
+                                                 "Sam Work|u1": {"emoji": "x"}, "card|note": {"color": "#00ff00"}, "Old|u1": {"filters": ["Gone"]}})
+        self.assertEqual((now["board.json"]["countdown"]["filter"], now["board.json"]["later"], now["board.json"]["note"]["text"]), ("Travel", 5, "Milk"))
+        self.assertEqual([x.get("later") for kind in ("people", "calendars", "filters") for x in now["config.json"][kind]], [2, 2, None, None, 3, None, 1])
+
+    def test_two_that_trade_names(self):
+        page = self.page()
+        for kind, a, b in (("people", 0, 1), ("calendars", 1, 2), ("filters", 0, 1)):
+            x, y = page[kind][a], page[kind][b]
+            x["name"], y["name"] = y["name"], x["name"]
+        page["calendars"][1]["person"], page["calendars"][2]["person"] = "Sam", "Alex"  # as the page sends it: still the same two people
+        self.assertEqual(self.s.save_setup(page)[1], [])
+        now = self.everything()
+        self.assertEqual(self.who(), ["Sam", "Alex", "Everyone", "Pat"])
+        self.assertEqual({k: v for k, v in now["overrides.json"].items() if k[:3] in ("Ale", "Sam")},
+                         {"Sam Work|u1|2026-07-06": {"hidden": True, "title": "T"}, "Sam Work|u1": {"filters": ["School", "Trips"]}, "Alex Work|u1": {"emoji": "x"}})
+        self.assertEqual(now["board.json"]["countdown"]["filter"], "School")
+        # and the people editor in the Inbox, which doesn't send the calendars
+        people = self.s.get_people(self.s.load_config())
+        people[0]["name"], people[1]["name"] = people[1]["name"], people[0]["name"]
+        saved = self.s.save_people(people, [])
+        self.assertEqual((self.who(), [c.get("person") for c in saved["calendars"]]), (["Alex", "Sam", "Everyone", "Pat"], [None, "Alex", "Sam"]))
+
+    def test_a_page_from_before_there_were_ids(self):
+        page = self.page()
+        ids = {kind: [x.pop("id") for x in page[kind]] for kind in ("people", "calendars", "filters")}
+        page["calendars"][0]["name"], page["calendars"][1]["name"] = "Home", "Office"
+        saved = self.s.save_setup(page)[0]
+        self.assertEqual({kind: [x["id"] for x in saved[kind]] for kind in ids}, ids)
+        self.assertIn("Office|u1", get(self.dir, "overrides.json"))
+        self.assertIn("Home|bbbbbb", get(self.dir, "overrides.json"))
+
+    def test_removing_and_adding(self):
+        page = self.page()
+        gone = page["people"].pop(1)
+        page["people"].append({"id": "new1", "name": "Chris", "color": "#333333", "emails": []})
+        page["calendars"][2]["person"] = "Chris"
+        page["calendars"].append({"name": "Alex Work", "ics": "http://127.0.0.1:1/more.ics"})
+        saved = self.s.save_setup(page)[0]
+        self.assertEqual(self.who(), ["Alex", "Sam", "Everyone", "Pat"])  # past events keep the name
+        self.assertNotIn(saved["people"][1]["id"], ("new1", gone["id"], None))
+        self.assertEqual((saved["calendars"][2]["person"], len({c["id"] for c in saved["calendars"]})), ("Chris", 4))
+        # two calendars with one name: the settings of either are never lost
+        page = self.page()
+        page["calendars"][3]["name"] = "Office"
+        self.s.save_setup(page)
+        self.assertTrue({"Alex Work|u1", "Office|u1"} <= set(get(self.dir, "overrides.json")))
+
+    def test_all_or_nothing(self):
+        before, page = self.everything(), self.page()
+        page["people"][0]["name"], page["calendars"][1]["name"], page["filters"][0]["name"] = "Lex", "Office", "Travel"
+        real = self.s.write_json
+        for broken in ("overrides.json", "board.json", "config.json"):
+            def write(path, *a, **k):
+                if os.path.basename(path) == broken:
+                    raise OSError(28, "No space left on device")
+                return real(path, *a, **k)
+            with mock.patch.object(self.s, "write_json", write):
+                self.assertEqual(self.s.save_setup(json.loads(json.dumps(page))), (None, ["Couldn't save. This device's storage may be full."]))
+            self.assertEqual(self.everything(), before, broken)
+        self.assertEqual(self.s.save_setup(page)[1], [])
+        self.assertEqual(self.who()[0], "Lex")
+
+
 class Spanish(base.Case):
     def test_new_messages(self):
         with open(os.path.join(base.REPO, "js", "i18n.js"), encoding="utf-8") as f:
             words = f.read()
         for text in ("Time zone data is missing", "The calendar service sent an empty answer.", "The link opened a web page, not a calendar.", "Only part of the calendar arrived.",
-                     "This calendar is too large.", "Its security certificate couldn't be verified.") + tuple(self.s.HEALTH_HINTS.values()):
+                     "This calendar is too large.", "Its security certificate couldn't be verified.", "This device's storage is full.",
+                     "The mail server couldn't be verified", "An email couldn't be saved", "Couldn't save. This device's storage may be full.", "Sender not confirmed", "Anyone not listed here is ignored.",
+                     "Show private events as Busy") + tuple(self.s.HEALTH_HINTS.values()):
             self.assertTrue(json.dumps(text, ensure_ascii=False) + ":" in words, text)
 
 
