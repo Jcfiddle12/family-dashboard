@@ -152,13 +152,19 @@ function saveMeal(text){
     toast(text?"Dinner saved":"Dinner cleared",function(){saveBoard({meal:{date:k,text:prev?prev.text:"",emoji:prev?prev.emoji:""}}).then(render)})});
 }
 /* Philips Hue: room tiles, then single bulbs further down. Tap a tile to switch it, hold it to adjust. */
-var hue={paired:false,rooms:[],bulbs:[],chosen:[]},hueTouch=0,hueErr="";
+var hue={paired:false,rooms:[],bulbs:[],chosen:[]},hueTouch=0,hueErr="",hueKnown=false;  // known: the first answer has arrived
 var HUE_SWATCHES=["#ff3b30","#ff7a1a","#ffb02e","#ffd60a","#a8e05f","#34c759","#2ec4b6","#32ade6","#2f6bff","#5e5ce6","#af52de","#ff4fa3"];
 function hueOn(){return (board.layout||[]).indexOf("hue")>=0}
 function loadHue(force){
   if(!hueOn()&&!force)return Promise.resolve();
   if(Date.now()-hueTouch<4000&&!force)return Promise.resolve();
-  return api.hue().then(function(r){hue=r||{paired:false};hue.bulbs=hue.bulbs||[];hueErr=r&&r.error||"";renderHue()}).catch(function(e){hueErr="Lights unavailable";renderHue()});
+  return api.hue().then(function(r){hue=r||{paired:false};hue.bulbs=hue.bulbs||[];hueErr=r&&r.error||"";hueKnown=true;renderHue()}).catch(function(e){hueErr=/itself\.$/.test(e.message)?e.message:"Lights unavailable";renderHue()});
+}
+// what to say instead of the rooms, or nothing. "Connect" is only for a dashboard that really has no bridge.
+function hueNotice(){
+  if(/^Can't reach the Hue Bridge/.test(hueErr)&&!(hue.rooms||[]).length)return "Can't reach your Hue Bridge. Check that it's plugged in and on the same Wi-Fi.";
+  if(hueErr&&!(hue.rooms||[]).length)return hueErr;
+  return hueKnown?"":"Checking your lights...";
 }
 function hueRooms(){var c=hue.chosen||[];return (hue.rooms||[]).filter(function(r){return c.length?c.indexOf(r.id)>=0:r.type==="Room"})}
 function hueRoom(id){return (hue.rooms||[]).filter(function(r){return r.id===id})[0]}
@@ -222,8 +228,8 @@ function renderHue(){
   // with every light off, the button turns them all back on instead
   var anyOn=(hue.bulbs||[]).some(function(b){return b.on&&b.reachable!==false});
   $("hueAllOff").textContent=anyOn?"All off":"All on";$("hueAllOff").setAttribute("data-on",anyOn?"0":"1");
+  if(hueNotice()){el.innerHTML='<div class="empty-w">'+esc(hueNotice())+'</div>';return}
   if(!hue.paired){el.innerHTML='<div class="empty-w">Connect your Philips Hue Bridge to control your lights here.</div><div class="wrow"><button type="button" class="wbtn" data-hueset="1">Connect Hue</button></div>';return}
-  if(hueErr&&!(hue.rooms||[]).length){el.innerHTML='<div class="empty-w">'+esc(hueErr)+'</div>';return}
   var rs=hueRooms();
   if(!rs.length){el.innerHTML='<div class="empty-w">No rooms found on the bridge.</div>';return}
   var keep=el.scrollTop,html='<div class="hue-sec">Rooms</div><div class="hgrid">'+rs.map(function(r){return hueTile("room",r)}).join("")+'</div>';
@@ -402,6 +408,10 @@ function widgetSettingsHTML(name){
 }
 function drawHueBox(){
   var b=$("hueBox");if(!b)return;
+  if(hueNotice()){  // no room list to pick from right now, so nothing here can empty the saved one
+    b.innerHTML='<div class="dr-note">'+esc(hueNotice())+'</div>'+(hue.paired?'<div><button type="button" class="btn" id="hueForget">Disconnect bridge</button></div>':"");
+    return;
+  }
   if(!hue.paired){
     b.innerHTML='<div class="k3" style="margin-top:0">Connect your Hue Bridge</div>'+
       '<div class="dr-note">1. Press the round button on top of the Hue Bridge.<br>2. Within 30 seconds, tap Connect.</div>'+

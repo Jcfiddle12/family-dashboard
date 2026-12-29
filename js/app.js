@@ -57,7 +57,7 @@ $("modal").onclick=function(e){
     return;
   }
   if(id==="hueSaveRooms"){var ids=[].map.call(document.querySelectorAll("[data-huepick]:checked"),function(x){return x.getAttribute("data-huepick")});api.hueRooms(ids).then(function(r){hue=r;renderHue();toast("Rooms saved")});return}
-  if(id==="hueForget"){api.hueForget().then(function(){hue={paired:false};renderHue();drawHueBox()});return}
+  if(id==="hueForget"){api.hueForget().then(function(){hue={paired:false};hueErr="";renderHue();drawHueBox()});return}
   var jy=e.target.closest("[data-jy]");if(jy){jumpYear+=+jy.getAttribute("data-jy");drawJump();return}
   var jm=e.target.closest("[data-jm]");if(jm){anchor=new Date(jumpYear,+jm.getAttribute("data-jm"),1);view="month";$("modal").hidden=true;render();loadEvents();return}
   if(id==="jumpGo"){var jd=$("jumpDate").value;if(jd){anchor=parseDay(jd);view="day";$("modal").hidden=true;render();loadEvents()}return}

@@ -301,6 +301,24 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.evaluate(() => later.pop()()); assert.strictEqual(await p.locator('.card-full').count(), 0);
       assert.deepStrictEqual(p.errors, []);
     }),
+    test('the Lights card says it is checking, or that the bridge is out of reach, not to connect a paired one', async () => {
+      let answer; const waiting = new Promise(r => { answer = r; }), lights = async r => r.fulfill(await waiting);
+      const p = await open(p => p.route(HOME + '/api/hue', lights));
+      await p.route(HOME + '/api/board', r => r.fulfill({ json: { board: { layout: ['clock', 'hue', 'note'], note: { text: '' } } } }));
+      await p.goto(HOME); await p.waitForSelector('[data-card=hue]:not([hidden])'); await p.waitForTimeout(300);
+      const says = () => p.innerText('#hueList');
+      assert.strictEqual(await says(), 'Checking your lights...'); assert.strictEqual(await p.evaluate(() => I18N.lang()), 'en');
+      await p.evaluate(() => { document.getElementById('whatsNew').hidden = true; showCardColor('hue'); }); assert.doesNotMatch(await p.innerText('#hueBox'), /Connect/);
+      answer({ json: { paired: true, error: "Can't reach the Hue Bridge at 192.168.1.20. Is the tablet on the same Wi-Fi? (timed out)", rooms: [] } });
+      await p.waitForFunction(() => /reach/.test(document.getElementById('hueList').textContent + document.getElementById('hueBox').textContent));
+      assert.strictEqual(await says(), "Can't reach your Hue Bridge. Check that it's plugged in and on the same Wi-Fi.");
+      await p.waitForFunction(() => /reach/.test(document.getElementById('hueBox').textContent)); assert.strictEqual(await p.locator('#hueSaveRooms').count(), 0);  // would save an empty list
+      const next = async how => { await p.unroute(HOME + '/api/hue'); await p.route(HOME + '/api/hue', how); await p.evaluate(() => loadHue(true)); return says(); };
+      assert.strictEqual(await next(r => r.fulfill({ json: { paired: false } })), 'Connect your Philips Hue Bridge to control your lights here.\nConnect Hue');
+      const q = await open(async p => { await p.route(HOME + '/api/hue', down); await p.route(HOME + '/api/board', r => r.fulfill({ json: { board: { layout: ['clock', 'hue', 'note'] } } })); });
+      await q.goto(HOME); await q.waitForFunction(() => /unavailable/.test(document.getElementById('hueList').textContent));
+      assert.deepStrictEqual(p.errors.concat(q.errors), []);
+    }),
     test('Updates and backups says when it last checked and what it found', async () => {
       const p = await open(); let n = 0;
       await p.route(HOME + '/api/update', r => r.fulfill({ json: { current: '1.4.2', available: n ? '1.4.3' : null, source: n ? 'online' : null, notes: '', error: '', downgrade: false, checked: n++ ? 'Checked 9:42 PM, 1.4.3 is ready' : "Checked 9:41 PM, you're up to date" } }));

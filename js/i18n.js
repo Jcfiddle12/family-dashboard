@@ -260,7 +260,11 @@ var I18N = (function () {
     "Save and open dashboard": "Guardar y abrir el panel", "Saving...": "Guardando...", "Email forwarding": "Reenvío de correos",
     "No one yet, everything shows as Family": "Nadie todavía; todo se muestra como Familia",
     "Trips": "Viajes", "Appointments": "Citas", "School": "Escuela", "Birthdays": "Cumpleaños", "Bills": "Facturas", "Date night": "Noche de pareja",
-    "Family Dashboard": "Family Dashboard"
+    "Family Dashboard": "Family Dashboard",
+    // added in 1.4.3: the screen
+    "Checking your lights...": "Revisando tus luces...",
+    "Can't reach your Hue Bridge. Check that it's plugged in and on the same Wi-Fi.": "No se puede conectar con tu puente Hue. Revisa que esté enchufado y en la misma red Wi-Fi.",
+    "The Hue Bridge no longer recognizes this dashboard. Connect it again.": "El puente Hue ya no reconoce este panel. Vuelve a conectarlo."
   };
   // time-of-day words that appear on their own
   ES["AM"] = "a. m."; ES["PM"] = "p. m.";
