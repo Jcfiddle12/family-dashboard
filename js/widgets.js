@@ -11,6 +11,7 @@ function applyLayout(){
   document.querySelectorAll(".side>[data-card]").forEach(function(el){
     var i=lay.indexOf(el.getAttribute("data-card"));
     el.hidden=i<0;el.style.order=i<0?"":String(i);
+    if(el.hidden&&el.classList.contains("card-full"))closeFull();
   });
 }
 function saveBoard(change){

@@ -265,6 +265,42 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.locator('.mcell').nth(10).click(); await p.waitForSelector('.dayview');
       assert.deepStrictEqual(p.errors, []);
     }),
+    test('things opened from a full screen card come up in front of it, and closing goes back to it', async () => {
+      const p = await open(); await p.goto(HOME + '/?demo=1'); await p.waitForSelector('.demo-tag'); await p.waitForFunction(() => events.length > 20);
+      const front = sel => p.evaluate(sel => { const r = document.querySelector(sel).getBoundingClientRect(); return !!document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 30)).closest(sel); }, sel);
+      const full = async card => {  // tap the card's own background
+        await p.evaluate(c => saveBoard({ layout: ['clock', c, c === 'weather' ? 'flights' : 'weather'] }).then(() => { loadUpNext(); return loadHue(true); }), card);
+        await p.waitForTimeout(100); await p.locator(`[data-card=${card}]`).click({ position: { x: 5, y: 60 } });
+        assert.strictEqual(await p.locator(`[data-card=${card}].card-full`).count(), 1, card);
+      };
+      const inFront = async (card, open, inside) => {
+        await full(card); await open(); await p.waitForSelector('#modal:not([hidden]) ' + inside); assert.ok(await front('#sheet'), card + ' sheet');
+        if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'full-' + card + '.png') });
+        await p.click('#closeSheet'); assert.strictEqual(await p.isVisible('#modal'), false);
+        assert.ok(await front(`[data-card=${card}].card-full`), card + ' is back');
+      };
+      await inFront('meals', () => p.locator('.ml-row').nth(3).click(), '#mealIn');
+      await p.locator('.ml-row').nth(3).click(); await p.fill('#mealIn', 'Lentil soup'); await p.click('#mealSave'); await p.waitForSelector('#toast .undo');
+      assert.ok(await front('#toast'), 'the message is in front too'); await p.click('#toast .undo');
+      await p.waitForFunction(() => !/Lentil soup/.test(document.getElementById('mlList').textContent)); assert.strictEqual(await p.locator('.card-full').count(), 1);
+      await p.keyboard.press('Escape'); assert.strictEqual(await p.locator('.card-full').count(), 0);
+      await inFront('note', () => p.click('#noteEdit'), '#noteIn'); await p.click('.full-x');
+      await inFront('flights', () => p.locator('.fl').first().click(), '#flFacts'); await p.click('.full-x');
+      await inFront('upnext', () => p.locator('.un-row').first().click(), '#evTitle'); await p.click('.full-x');
+      await inFront('hue', async () => { const b = await p.locator('.htile').first().boundingBox(); await p.mouse.move(b.x + 20, b.y + 20); await p.mouse.down(); await p.waitForSelector('#hcBri'); await p.mouse.up(); await p.waitForTimeout(50); }, '#hcBri');
+      // swapped for another card from its own sheet: the dark backdrop doesn't stay behind
+      await p.evaluate(() => showCardColor('hue')); await p.click('#wPick [data-widget=world]'); await p.waitForSelector('[data-card=world]:not([hidden])');
+      assert.strictEqual(await p.evaluate(() => document.body.classList.contains('has-full')), false);
+      await p.click('#closeSheet'); await p.evaluate(() => { document.getElementById('toast').hidden = true; });
+      // weather opens its forecast straight away
+      await p.click('#wxCard'); assert.ok(await front('#sheet')); await p.click('#closeSheet');
+      // the 2 minute timer waits for an open sheet; at night, dimming leaves the card in front of its backdrop
+      await p.evaluate(() => { window.later = []; const was = setTimeout; window.setTimeout = (f, ms) => ms === 120000 ? later.push(f) : was(f, ms); });
+      await full('note'); await p.click('#noteEdit'); await p.evaluate(() => later.pop()()); assert.strictEqual(await p.locator('.card-full').count(), 1);
+      await p.click('#closeSheet'); await p.evaluate(() => document.body.classList.add('dim')); assert.ok(await front('.card-full'));
+      await p.evaluate(() => later.pop()()); assert.strictEqual(await p.locator('.card-full').count(), 0);
+      assert.deepStrictEqual(p.errors, []);
+    }),
     test('Updates and backups says when it last checked and what it found', async () => {
       const p = await open(); let n = 0;
       await p.route(HOME + '/api/update', r => r.fulfill({ json: { current: '1.4.2', available: n ? '1.4.3' : null, source: n ? 'online' : null, notes: '', error: '', downgrade: false, checked: n++ ? 'Checked 9:42 PM, 1.4.3 is ready' : "Checked 9:41 PM, you're up to date" } }));

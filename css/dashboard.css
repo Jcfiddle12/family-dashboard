@@ -1,4 +1,6 @@
 /* Family Dashboard: screen styles */
+/* what sits in front of what: a full screen card 40 (its backdrop 39), then sheets 50, the inbox 52, What's new 55,
+   messages 60, "Reconnecting" 70 and the overnight black screen on top of everything */
 :root{
   --bg:#f3f0ea; --panel:#ffffff; --panel2:#faf8f4; --ink:#1d2127; --muted:#5b626c; --line:#e3ddd2;
   --accent:#2563d9; --accent-ink:#ffffff; --today-bg:#eaf1ff; --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 14px rgba(0,0,0,.04);
@@ -13,7 +15,7 @@ body.night{
 html,body{margin:0;height:100%;background:#000}
 body{background:#000;color:var(--ink);font-family:Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;
   -webkit-font-smoothing:antialiased;overflow:hidden;user-select:none;-webkit-user-select:none;transition:background .4s,color .4s}
-body.dim .app{filter:brightness(.62)}
+body.dim:not(.has-full) .app,body.dim .card-full{filter:brightness(.62)}
 button{font:inherit;color:inherit}
 .app{display:grid;grid-template-columns:minmax(300px,26%) minmax(0,1fr);gap:8px;height:100vh;padding:8px;transition:filter .6s}
 .side{display:flex;flex-direction:column;gap:8px;min-height:0}
@@ -158,9 +160,9 @@ button{font:inherit;color:inherit}
 .navgrp{display:inline-flex;gap:6px}
 .inbox-btn .count{min-width:24px;height:24px;border-radius:999px;background:#c2412d;color:#fff;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 7px}
 .inbox-btn .count[hidden]{display:none}
-.scrim{position:fixed;inset:0;background:rgba(10,14,20,.35);z-index:12}
+.scrim{position:fixed;inset:0;background:rgba(10,14,20,.35);z-index:51}
 .scrim[hidden],.drawer[hidden]{display:none}
-.drawer{position:fixed;top:0;right:0;bottom:0;width:min(580px,94vw);background:var(--panel);color:var(--ink);z-index:13;display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(0,0,0,.2)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(580px,94vw);background:var(--panel);color:var(--ink);z-index:52;display:flex;flex-direction:column;box-shadow:-12px 0 40px rgba(0,0,0,.2)}
 .dr-head{display:flex;align-items:center;gap:10px;padding:18px 20px 10px}
 .dr-head h2{margin:0;margin-right:auto;font-weight:500;font-size:28px}
 .tabs{display:flex;gap:6px;padding:0 20px 12px;border-bottom:1px solid var(--line)}
@@ -326,7 +328,7 @@ body.night .clash{color:#f2b632}
 .mev span{overflow:hidden;text-overflow:ellipsis}
 .more{font-size:12px;font-weight:600;color:var(--muted)}
 
-.modal{position:fixed;inset:0;background:rgba(10,14,20,.45);display:flex;align-items:center;justify-content:center;z-index:10}
+.modal{position:fixed;inset:0;background:rgba(10,14,20,.45);display:flex;align-items:center;justify-content:center;z-index:50}
 .modal[hidden]{display:none}
 .sheet.wide{width:min(860px,94vw)}
 .sheet{max-height:92vh;overflow-y:auto;background:var(--panel);color:var(--ink);border-radius:22px;padding:28px 30px;width:min(560px,90vw);box-shadow:0 20px 60px rgba(0,0,0,.3)}
@@ -356,7 +358,7 @@ body.night .clash{color:#f2b632}
 .actions{display:flex;gap:10px;margin-top:22px}
 .actions .btn{flex:1;margin-top:0}
 .btn.danger{color:#fff;background:#c2412d;border-color:#c2412d}
-.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:14px 22px;border-radius:14px;font-size:16px;font-weight:500;box-shadow:0 10px 30px rgba(0,0,0,.25);z-index:20;max-width:80vw}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:14px 22px;border-radius:14px;font-size:16px;font-weight:500;box-shadow:0 10px 30px rgba(0,0,0,.25);z-index:60;max-width:80vw}
 .toast[hidden]{display:none}
 .toast{display:flex;align-items:center;gap:18px}
 .toast .undo{min-height:40px;padding:0 16px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:15px;cursor:pointer}
@@ -415,7 +417,7 @@ body.has-full #fullScrim{display:block;position:fixed;inset:0;background:rgba(0,
 .bug-sub{color:var(--muted);font-size:15px;margin:0 0 12px}
 .bug-qr{background:#fff;border-radius:16px;padding:10px;width:min(420px,70vw);margin:6px auto 12px}
 .bug-qr svg{display:block;width:100%;height:auto}
-.wn-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:30}
+.wn-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:55}
 .wn-back[hidden]{display:none}
 .wn{background:var(--panel);color:var(--ink);border-radius:22px;padding:28px 30px 22px;width:min(620px,90vw);max-height:86vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.4)}
 .wn h2{margin:0 0 4px;font-size:26px}
@@ -428,7 +430,7 @@ body.has-full #fullScrim{display:block;position:fixed;inset:0;background:rgba(0,
 .upd-dot{position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:#ff9f0a;box-shadow:0 0 0 2px var(--card,#1c1c1e)}
 #blackout{position:fixed;inset:0;background:#000;z-index:9999;cursor:none}
 #blackout[hidden]{display:none}
-.reconnect{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:50;background:#c2412d;color:#fff;font-weight:600;font-size:14px;padding:6px 14px;border-radius:999px}
+.reconnect{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:70;background:#c2412d;color:#fff;font-weight:600;font-size:14px;padding:6px 14px;border-radius:999px}
 .reconnect[hidden]{display:none}
 .status{position:fixed;right:30px;bottom:12px;font-size:11px;color:var(--muted);opacity:.8}
 .demo-tag{position:fixed;left:50%;transform:translateX(-50%);top:6px;font-size:12px;font-weight:600;background:var(--accent);color:var(--accent-ink);padding:3px 10px;border-radius:999px}
