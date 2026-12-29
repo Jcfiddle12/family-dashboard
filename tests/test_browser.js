@@ -31,9 +31,12 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
     if (route) await route(p);
     return p;
   }
+  let running = 0; const waiting = [];  // a few at a time: all at once is too much for a small computer, and then the timing goes off
   async function test(name, fn) {
     if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+    if (running >= 6) await new Promise(r => waiting.push(r)); else running++;
     try { await fn(); console.log('ok    ' + name); } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message); }
+    if (waiting.length) waiting.shift()(); else running--;
   }
   // the first few requests for this address fail, like right after an update
   const failFirst = (url, n, how) => p => p.route(HOME + url, r => n-- > 0 ? how(r) : r.continue());
@@ -254,7 +257,8 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       for (const layout of [['clock', 'weather', 'flights'], ['upnext', 'hue', 'meals'], ['countdown', 'note', 'world']]) {
         await p.evaluate(l => saveBoard({ layout: l }).then(() => loadHue(true)), layout);
         for (const [w, h] of [[1097, 686], [960, 600], [800, 1280], [600, 960]]) {
-          await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(150);
+          await p.setViewportSize({ width: w, height: h });
+          await p.waitForFunction(w => innerWidth === w && document.documentElement.scrollWidth <= w && document.getElementById('setBtn').getBoundingClientRect().right <= w, w, { timeout: 5000 }).catch(() => {});
           const seen = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth - innerWidth, off: [...document.querySelectorAll('.card,.cal .btn,.mcell,.chip,.side .card>*')].filter(e => e.offsetWidth && e.getBoundingClientRect().right > innerWidth).map(e => e.id || e.className),
             day: document.querySelector('.mcell').getBoundingClientRect(), last: [...document.querySelectorAll('.mcell')].pop().getBoundingClientRect().bottom, tall: innerHeight }));
           assert.deepStrictEqual([seen.wide <= 0, seen.off], [true, []], w + 'x' + h + ' ' + layout);
@@ -287,7 +291,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await inFront('note', () => p.click('#noteEdit'), '#noteIn'); await p.click('.full-x');
       await inFront('flights', () => p.locator('.fl').first().click(), '#flFacts'); await p.click('.full-x');
       await inFront('upnext', () => p.locator('.un-row').first().click(), '#evTitle'); await p.click('.full-x');
-      await inFront('hue', async () => { const b = await p.locator('.htile').first().boundingBox(); await p.mouse.move(b.x + 20, b.y + 20); await p.mouse.down(); await p.waitForSelector('#hcBri'); await p.mouse.up(); await p.waitForTimeout(50); }, '#hcBri');
+      await inFront('hue', async () => { await p.locator('.htile').first().hover({ position: { x: 20, y: 20 } }); await p.mouse.down(); await p.waitForSelector('#hcBri'); await p.mouse.up(); await p.waitForTimeout(50); }, '#hcBri');
       // swapped for another card from its own sheet: the dark backdrop doesn't stay behind
       await p.evaluate(() => showCardColor('hue')); await p.click('#wPick [data-widget=world]'); await p.waitForSelector('[data-card=world]:not([hidden])');
       assert.strictEqual(await p.evaluate(() => document.body.classList.contains('has-full')), false);
@@ -316,7 +320,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       const next = async how => { await p.unroute(HOME + '/api/hue'); await p.route(HOME + '/api/hue', how); await p.evaluate(() => loadHue(true)); return says(); };
       assert.strictEqual(await next(r => r.fulfill({ json: { paired: false } })), 'Connect your Philips Hue Bridge to control your lights here.\nConnect Hue');
       const q = await open(async p => { await p.route(HOME + '/api/hue', down); await p.route(HOME + '/api/board', r => r.fulfill({ json: { board: { layout: ['clock', 'hue', 'note'] } } })); });
-      await q.goto(HOME); await q.waitForFunction(() => /unavailable/.test(document.getElementById('hueList').textContent));
+      await q.goto(HOME); await q.waitForFunction(() => /unavailable/.test(document.getElementById('hueList').textContent), null, { timeout: 4000 });  // asked at once, not after 10 seconds
       assert.deepStrictEqual(p.errors.concat(q.errors), []);
     }),
     test('a save that fails says so, puts the old choice back and keeps what was typed', async () => {
@@ -408,17 +412,20 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
         await p.route(HOME + '/api/config', async r => r.fulfill({ json: Object.assign(await (await r.fetch()).json(), { whats_new: false, language: 'en', location: { name: 'Austin, TX', lat: 30.26715, lon: -97.74306 }, night_dim: { enabled: true, start: '22:00', end: '06:00', blackout: true } }) }));
         await p.route(u => /open-meteo/.test(u.host), r => { sent.push(new URL(r.request().url()).searchParams); return r.abort(); });
       });
-      const during = async secs => { asked.length = 0; for (let i = 0; i < secs; i += 5) { await p.clock.runFor(5000); await p.waitForTimeout(20); } return asked.slice(); };
+      const during = async secs => {  // counted in the page, so a request that is still on its way doesn't land in the next count
+        const n = await p.evaluate(() => { if (!window.asks) { window.asks = []; for (const [k, name] of [['flights', 'planes'], ['hue', 'lights']]) { const was = api[k]; api[k] = () => { asks.push(name); return was(); }; } } return asks.length; });
+        for (let i = 0; i < secs; i += 5) { await p.clock.runFor(5000); await p.waitForTimeout(20); }
+        return p.evaluate(n => asks.slice(n), n);
+      };
+      const atOnce = async act => { const n = await p.evaluate(() => asks.length); await act(); await p.waitForTimeout(100); return (await p.evaluate(n => asks.slice(n), n)).sort(); };
       await p.goto(HOME); await p.waitForFunction(() => document.getElementById('place').textContent === 'Austin, TX');
-      assert.deepStrictEqual(await during(60), [], 'neither card is on the board');
+      assert.deepStrictEqual(await during(60), [], 'neither card is on the board'); assert.deepStrictEqual(asked, [], 'not at the start either');
       assert.deepStrictEqual([sent[0].get('latitude'), sent[0].get('longitude')], ['30.27', '-97.74']);
-      layout = ['clock', 'flights', 'hue']; await p.evaluate(() => loadBoard()); await p.waitForTimeout(100);
-      assert.ok(asked.includes('planes'), 'as soon as the card is there'); let seen = await during(60); assert.ok(seen.filter(x => x === 'planes').length >= 3 && seen.includes('lights'));
+      layout = ['clock', 'flights', 'hue']; assert.deepStrictEqual(await atOnce(() => p.evaluate(() => loadBoard())), ['lights', 'planes'], 'as soon as the cards are there'); const seen = await during(60); assert.ok(seen.filter(x => x === 'planes').length >= 3 && seen.includes('lights'));
       // the page in the background
       await p.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.away }); away = true; });
       assert.deepStrictEqual(await during(60), []);
-      asked.length = 0; await p.evaluate(() => { away = false; document.dispatchEvent(new Event('visibilitychange')); }); await p.waitForTimeout(100);
-      assert.deepStrictEqual(asked.slice().sort(), ['lights', 'planes']);
+      assert.deepStrictEqual(await atOnce(() => p.evaluate(() => { away = false; document.dispatchEvent(new Event('visibilitychange')); })), ['lights', 'planes']);
       // the plane details keep following the plane
       await p.locator('.fl').first().click(); await p.waitForSelector('#flFacts'); assert.match(await p.innerText('.credit'), /^Flight data: adsb\.fi, adsb\.lol, airplanes\.live$/);
       assert.ok((await during(30)).includes('planes')); await p.click('#closeSheet');
@@ -426,7 +433,7 @@ const REPO = path.dirname(__dirname), SHOTS = process.argv[2];
       await p.clock.setSystemTime(new Date('2027-03-10T23:00:00')); await p.evaluate(() => { lastTouch = Date.now(); applyTheme(); });
       assert.ok((await during(30)).includes('planes'), 'someone is still here'); await during(60); assert.strictEqual(await p.isVisible('#blackout'), true);
       assert.deepStrictEqual(await during(60), []);
-      asked.length = 0; await p.mouse.click(600, 600); await p.waitForTimeout(100); assert.deepStrictEqual(asked.slice().sort(), ['lights', 'planes'], 'at once after the tap that wakes it');
+      assert.deepStrictEqual(await atOnce(() => p.mouse.click(600, 600)), ['lights', 'planes'], 'at once after the tap that wakes it');
       assert.deepStrictEqual(p.errors, []);
     }),
     test('the health light pulses a few times, then stays still', async () => {

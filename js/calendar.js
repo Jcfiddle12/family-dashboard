@@ -106,11 +106,12 @@ function fitMonth(){
 }
 /* The top row is always one line. When something doesn't fit (a long month name, Spanish, the health light,
    the Dev build's bug button), it gets tighter one step at a time: the .s1 to .s6 rules in dashboard.css. */
-var headText=["",""];
+var headText=["",""],headFits="";
 function fitHead(){
+  headFits=headText[0];
   var t=$("calTitle"),h=t.parentNode;
   function set(n){h.className="cal-head";for(var i=1;i<=n;i++)h.classList.add("s"+i);
-    var x=I18N.tr(headText[n>4?1:0]);if(t.textContent!==x)t.textContent=x}
+    var x=I18N.tr(headText[n===5?1:0]);if(t.textContent!==x)t.textContent=x}
   for(var n=0;n<=6;n++){
     set(n);
     if(t.scrollWidth<=t.clientWidth&&t.scrollHeight<=48&&h.scrollWidth<=h.clientWidth)break;
@@ -205,7 +206,7 @@ function render(){
     fitMonth();
   }
   $("vDay").classList.toggle("on",view==="day");$("vMonth").classList.toggle("on",view==="month");
-  fitHead();
+  if(headText[0]!==headFits)fitHead();  // the same title still fits; the observers above see to everything else
 }
 var sheetEv=null;
 function showEvent(ev){

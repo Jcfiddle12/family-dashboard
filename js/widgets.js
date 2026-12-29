@@ -6,10 +6,12 @@ var board={layout:["clock","weather","flights"],note:{text:"",updated:""},meals:
 var upnextEvents=[],cdEvents=null,cdFetched=0;
 var ZONES=[["Pacific/Honolulu","Honolulu"],["America/Anchorage","Anchorage"],["America/Los_Angeles","Los Angeles"],["America/Denver","Denver"],["America/Phoenix","Phoenix"],["America/Chicago","Chicago"],["America/New_York","New York"],["America/Puerto_Rico","San Juan"],["America/Mexico_City","Mexico City"],["America/Sao_Paulo","São Paulo"],["Europe/London","London"],["Europe/Dublin","Dublin"],["Europe/Paris","Paris"],["Europe/Berlin","Berlin"],["Europe/Madrid","Madrid"],["Europe/Rome","Rome"],["Europe/Athens","Athens"],["Africa/Cairo","Cairo"],["Asia/Dubai","Dubai"],["Asia/Kolkata","India"],["Asia/Singapore","Singapore"],["Asia/Shanghai","Shanghai"],["Asia/Tokyo","Tokyo"],["Asia/Seoul","Seoul"],["Australia/Sydney","Sydney"],["Pacific/Auckland","Auckland"]];
 function widgetName(w){var x=WIDGETS.filter(function(a){return a[0]===w})[0];return x?x[2]:"Card"}
+var lightsOn=false;     // the Lights card is on the board, like flightsOn in core.js
 var boardKnown=false;  // false until the family's own board has arrived; the layout above is only a placeholder
 function applyLayout(){
   var lay=board.layout||[],planes=boardKnown&&lay.indexOf("flights")>=0;
   if(planes!==flightsOn){flightsOn=planes;if(planes)loadFlights();else if(syncStatus.fl){syncStatus.fl="";setStatus()}}
+  if((boardKnown&&hueOn())!==lightsOn){lightsOn=!lightsOn;if(lightsOn)loadHue()}  // at once, not at the next turn of the 10 second timer
   document.querySelectorAll(".side>[data-card]").forEach(function(el){
     var i=lay.indexOf(el.getAttribute("data-card"));
     el.hidden=i<0;el.style.order=i<0?"":String(i);

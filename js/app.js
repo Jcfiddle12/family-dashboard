@@ -200,7 +200,7 @@ function start(){
   tickClock();setInterval(tickClock,1000);
   loadBoard().then(function(){loadEvents()});loadWeather();  // the planes follow once the board says their card is on it
   setInterval(loadBoard,30000);setInterval(renderWorld,15000);
-  loadHue();setInterval(loadHue,10000);
+  setInterval(loadHue,10000);
   loadAlerts();setInterval(loadAlerts,5*60000);setInterval(renderMeals,60000);
   setInterval(loadEvents,60000);
   setInterval(loadWeather,15*60000);
