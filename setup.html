@@ -98,6 +98,7 @@ button.custom::after{content:"";position:absolute;inset:10px;border-radius:50%;b
   small.hint{display:block;color:var(--muted);font-size:14px;margin:6px 0 4px}
   .bk{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
   .bk span{flex:1}
+  .phone-link{display:block;margin:8px 0;padding:10px 12px;user-select:all;-webkit-user-select:all}
   .quiet-note{color:var(--muted);font-size:14px;margin-top:4px}
   .emojis{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
   .emojis button{min-width:48px;height:48px;border-radius:12px;border:2px solid transparent;background:var(--panel);font-size:22px;cursor:pointer;padding:0 8px}
@@ -185,12 +186,26 @@ const api = {
 };
 
 /* ---------- helpers ---------- */
-const customBtn = (cur, attr) => { const own = !!cur && !PALETTE.includes(cur); return `<button type="button" class="custom" ${attr} data-custom="1" aria-label="Pick any color" aria-pressed="${own}"${own ? ` style="--cur:${cur}"` : ''}></button>`; };
+const customBtn = (cur, attr) => { const own = !!cur && !PALETTE.includes(cur); return `<button type="button" class="custom" ${attr} data-custom="1" aria-label="Pick any color" aria-pressed="${own}"${own ? ` style="--cur:${esc(cur)}"` : ''}></button>`; };
 const swatches = (cur, attr) => `<div class="swatches" role="group" aria-label="Color">${PALETTE.map(c => `<button type="button" ${attr} data-color="${c}" aria-label="Color ${c}" aria-pressed="${c === cur}" style="background:${c}"></button>`).join('')}${customBtn(cur, attr)}</div><div class="cw-host" hidden></div>`;
 const msg = (el, text, ok) => { el.className = 'msg ' + (ok === true ? 'ok' : ok === false ? 'bad' : ''); el.textContent = text; };
 const ampm = t => { const [h, m] = String(t || '0:0').split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const nextColor = () => PALETTE.find(c => !S.people.some(p => p.color === c)) || PALETTE[0];
 function personColor(n) { const p = S.people.find(x => x.name === n); return p ? p.color : null; }
+
+/* The Family calendar on phones, and the dashboard on other devices. Only there when "host" in config.json lets them in. */
+const phonesHTML = () => {
+  const n = S.network, links = n.links || [];
+  return `
+    ${links.length ? `<div style="font-weight:600;margin-top:14px">On your phones</div>
+    <div class="quiet-note">On each phone, add a subscribed calendar with this link. It works on your home Wi-Fi.</div>
+    ${links.map(l => `<code class="phone-link">${esc(l)}</code>`).join('')}
+    <div class="quiet-note">Keep the link private: anyone on your Wi-Fi who has it can read the Family calendar.</div>` : ''}
+    ${n.old_link ? `<label class="toggle" style="margin-top:8px">Keep the old phone link working<input type="checkbox" id="oldLinkOn" ${S.feed_old_link ? 'checked' : ''}></label>
+    <div class="quiet-note">The link from before version 1.4.3 has no key, so anyone on your Wi-Fi can read the Family calendar with it. Put the new link on each phone, then turn this off.</div>` : ''}
+    <label class="toggle" style="margin-top:8px">Other devices on your Wi-Fi can open the dashboard<input type="checkbox" id="wifiOn" ${S.wifi_dashboard ? 'checked' : ''}></label>
+    <div class="quiet-note">Anyone on your Wi-Fi can then see every calendar and the inbox, and add or delete events. Settings still only opens here.</div>`;
+};
 
 /* ---------- steps ---------- */
 const VIEWS = {
@@ -237,7 +252,7 @@ const VIEWS = {
     return `
     <h2>Your calendars</h2>
     <p class="lead">Add as many as you like: yours, Sam's, work, shared ones. Each one needs its private iCal link.</p>
-    <div class="item"><b>${esc(fam.name)}</b> is kept by the dashboard. Emailed and on-screen events go here. Nothing to set up.</div>
+    <div class="item"><b>${esc(fam.name)}</b> is kept by the dashboard. Emailed and on-screen events go here. Nothing to set up.${S.network ? phonesHTML() : ''}</div>
     ${links.map(({ c, i }) => `<div class="item">
       <button class="x" type="button" data-del-cal="${i}" aria-label="Remove ${esc(c.name || 'calendar')}">×</button>
       <div class="row" style="margin-right:40px"><label style="margin-top:0">Name<input type="text" data-cal-name="${i}" value="${esc(c.name)}" placeholder="Alex Work" maxlength="40"></label>
@@ -309,7 +324,7 @@ const VIEWS = {
     <h2>Screen settings</h2>
     <p class="lead">You can change these any time.</p>
     <label>Language / Idioma<select id="langSel"><option value="en" ${S.language === 'es' ? '' : 'selected'}>English</option><option value="es" ${S.language === 'es' ? 'selected' : ''}>Español</option></select></label>
-    <label>Show planes within <span id="radVal">${S.flights.radius_miles} miles</span><input type="range" id="rad" min="3" max="25" step="1" value="${S.flights.radius_miles}"></label>
+    <label>Show planes within <span id="radVal">${esc(S.flights.radius_miles)} miles</span><input type="range" id="rad" min="3" max="25" step="1" value="${esc(S.flights.radius_miles)}"></label>
     <label class="toggle" style="margin-top:18px">Night mode: dark screen and dimming<input type="checkbox" id="nightOn" ${S.night_dim.enabled ? 'checked' : ''}></label>
     <div class="row" id="nightTimes" ${S.night_dim.enabled ? '' : 'hidden'}><label>Starts at<input type="time" id="nStart" value="${esc(S.night_dim.start)}"></label><label>Ends at<input type="time" id="nEnd" value="${esc(S.night_dim.end)}"></label></div>
     <div id="nightBlackRow" ${S.night_dim.enabled ? '' : 'hidden'}><label class="toggle" style="margin-top:12px">Black screen overnight<input type="checkbox" id="nightBlack" ${S.night_dim.blackout ? 'checked' : ''}></label>
@@ -358,8 +373,8 @@ const VIEWS = {
     const u = U || {}, bks = (BK && BK.backups) || [];
     return `
     <h2>Updates and backups</h2>
-    <div class="sysrow"><div class="grow"><b>Version ${esc(u.current || (BK && BK.version) || '')}</b><small id="updNote">${u.checked ? esc(u.checked) : u.error ? esc(u.error) : 'Checking...'}</small>${u.downgrade ? '<small>Installing it moves this tablet off the Dev build.</small>' : ''}</div>
-      <button class="btn" type="button" id="updCheck">Check again</button>${u.available ? `<button class="btn primary" type="button" id="updApply">${u.downgrade ? 'Switch to Live' : 'Install update'}</button>` : ''}</div>
+    <div class="sysrow"><div class="grow"><b>Version ${esc(u.current || (BK && BK.version) || '')}</b><small id="updNote">${u.checked ? esc(u.checked) : u.error ? esc(u.error) : 'Checking...'}</small>${u.downgrade ? '<small>Installing it moves this tablet off the Dev build.</small>' : ''}${u.source === 'downloads' ? `<small id="updFrom">${FROM_DOWNLOADS[String(u.verified)] || FROM_DOWNLOADS.null}</small>` : ''}</div>
+      <button class="btn" type="button" id="updCheck">Check again</button>${u.available && u.verified !== false ? `<button class="btn primary" type="button" id="updApply">${u.downgrade ? 'Switch to Live' : 'Install update'}</button>` : ''}</div>
     ${u.available && u.notes ? `<div class="upd-notes"><b>What's new in ${esc(u.available)}</b><div class="upd-notes-text" data-notr>${esc(u.notes)}</div></div>` : ''}
     <label>Update channel<select id="updChan">
       <option value="live" ${S.update_channel !== 'dev' ? 'selected' : ''}>Live (stable, recommended)</option>
@@ -369,6 +384,7 @@ const VIEWS = {
     <small class="hint">Checks your update channel once a day. With this on, a new version installs by itself between 3 and 5 AM, after a backup. With it off, a dot shows on the gear and you tap Install update here.</small>
     <label>Custom update link (leave blank to use the channel)<input type="url" id="updUrl" value="${esc(S.update_url || '')}" placeholder="${esc(u.link || 'https://...')}" autocomplete="off" spellcheck="false"></label>
     <div class="quiet-note">If GitHub can't be reached, "Install update" uses the highest version Family Dashboard zip in this tablet's Downloads folder.</div>
+    <div class="quiet-note">A zip in Downloads only installs when you tap that button, never overnight.</div>
     <h2 style="font-size:24px;margin-top:26px">Backups</h2>
     <p class="lead" style="margin-bottom:8px">Your settings, Family calendar, widgets and on-screen changes are backed up every night. The last three weeks are kept.</p>
     <div class="row" style="margin-bottom:8px"><button class="btn" type="button" id="bkNow" style="flex:0 0 auto">Back up now</button><div class="msg" id="bkMsg" style="margin:0;align-self:center"></div></div>
@@ -395,14 +411,20 @@ const VIEWS = {
     <p class="lead">Check everything, then save. The dashboard opens right after.</p>
     <div class="sum">
       ${row('Home', `${esc(S.location.name)} <span style="color:var(--muted)">(${esc(S.timezone || '')})</span>`, 1)}
-      ${row('People', S.people.length ? S.people.map(p => `<span class="chip"><i style="background:${p.color}"></i>${esc(p.name)}</span>`).join('') : 'No one yet, everything shows as Family', 2)}
+      ${row('People', S.people.length ? S.people.map(p => `<span class="chip"><i style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join('') : 'No one yet, everything shows as Family', 2)}
       ${row('Calendars', [S.calendars.find(c => c.source === 'dashboard')].concat(links).map(c => `<span class="chip"><i style="background:${esc(personColor(c.person) || c.color)}"></i>${esc(c.name)}${c.person ? ' (' + esc(c.person) + ')' : ''}</span>`).join(''), 3)}
       ${row('Filters', S.filters.length ? S.filters.map(f => `<span class="chip">${f.color ? `<i style="background:${esc(f.color)}"></i>` : ''}${esc(f.emoji ? f.emoji + ' ' : '')}${esc(f.name)}</span>`).join('') : 'None', 4)}
       ${row('Email forwarding', e.enabled ? `On, using ${esc(e.username)}` : 'Off', 5)}
-      ${row('Screen', `Planes within ${S.flights.radius_miles} miles. Duplicates ${S.merge_duplicates === false ? 'shown separately' : 'combined'}. Night mode ${S.night_dim.enabled ? ampm(S.night_dim.start) + ' to ' + ampm(S.night_dim.end) : 'off'}.`, 6)}
+      ${row('Screen', `Planes within ${esc(S.flights.radius_miles)} miles. Duplicates ${S.merge_duplicates === false ? 'shown separately' : 'combined'}. Night mode ${S.night_dim.enabled ? ampm(S.night_dim.start) + ' to ' + ampm(S.night_dim.end) : 'off'}.`, 6)}
     </div>
     <div id="saveErr"></div>`;
   }
+};
+
+const FROM_DOWNLOADS = {
+  true: 'This one comes from the Downloads folder. It is the same as the one on GitHub.',
+  false: "This one comes from the Downloads folder and isn't the same as that version on GitHub, so it can't be installed. Delete the zip.",
+  null: "This one comes from the Downloads folder and wasn't checked against GitHub. Only install it if you put it there yourself."
 };
 
 /* ---------- export and import ---------- */
@@ -458,6 +480,8 @@ function collect() {
       const q = document.querySelector(`[data-cal-quiet="${i}"]`); if (q) c.quiet = q.checked;
       if (c.person && personColor(c.person)) c.color = personColor(c.person);
     });
+    if ($('wifiOn')) S.wifi_dashboard = $('wifiOn').checked;
+    if ($('oldLinkOn')) S.feed_old_link = $('oldLinkOn').checked;
   }
   if (name === 'filters') {
     S.filters.forEach((f, i) => { const n = document.querySelector(`[data-filter-name="${i}"]`); if (n) f.name = n.value.trim(); });

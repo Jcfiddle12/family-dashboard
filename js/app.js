@@ -143,7 +143,7 @@ $("modal").onclick=function(e){
     api.delFamily(b.dataset.id).then(function(){$("modal").hidden=true;loadEvents();toast("Deleted")}).catch(function(){b.textContent="Could not delete"});
   }
 };
-$("sheet").addEventListener("submit",function(e){e.preventDefault();saveAdd()});
+$("sheet").addEventListener("submit",function(e){e.preventDefault();if(e.target.id==="addForm")saveAdd()});
 $("addBtn").onclick=function(){showAdd()};
 $("refreshBtn").onclick=function(){
   var b=$("refreshBtn");b.disabled=true;toast("Getting the latest...");
@@ -203,7 +203,6 @@ function start(){
   setInterval(loadFlights,(cfg.flights.refresh_seconds||15)*1000);
   loadInbox();setInterval(loadInbox,30000);
   applyLayout();
-  if(TESTBED&&window.parent!==window)window.parent.postMessage({type:"ready"},"*");
 }
 window.__fd={cfg:function(){return cfg},touch:function(t){lastTouch=t}}; // used by tests
 // Never falls back to the sample family: right after an update or restart the program needs a few
@@ -214,7 +213,7 @@ function boot(){
     cfg=Object.assign(cfg,c);booted=true;$("reconnect").hidden=true;start();
   },function(){I18N.apply(loadPref("fd_lang","en"));$("reconnect").hidden=false;setTimeout(boot,3000)});
 }
-if(DEMO||TESTBED)loadScript("js/demo.js").then(DEMO?start:boot);else boot();
+if(DEMO)loadScript("js/demo.js").then(start);else boot();
 
 
 /* ---------- what's new, once after each update ---------- */

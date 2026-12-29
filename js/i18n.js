@@ -260,7 +260,29 @@ var I18N = (function () {
     "Save and open dashboard": "Guardar y abrir el panel", "Saving...": "Guardando...", "Email forwarding": "Reenvío de correos",
     "No one yet, everything shows as Family": "Nadie todavía; todo se muestra como Familia",
     "Trips": "Viajes", "Appointments": "Citas", "School": "Escuela", "Birthdays": "Cumpleaños", "Bills": "Facturas", "Date night": "Noche de pareja",
-    "Family Dashboard": "Family Dashboard"
+    "Family Dashboard": "Family Dashboard",
+    // other devices, updates and imports (1.4.3)
+    "On your phones": "En tus teléfonos",
+    "On each phone, add a subscribed calendar with this link. It works on your home Wi-Fi.": "En cada teléfono, agrega un calendario suscrito con este enlace. Funciona en el Wi-Fi de tu casa.",
+    "Keep the link private: anyone on your Wi-Fi who has it can read the Family calendar.": "No compartas el enlace: cualquiera en tu Wi-Fi que lo tenga puede leer el calendario familiar.",
+    "Keep the old phone link working": "Mantener activo el enlace anterior",
+    "The link from before version 1.4.3 has no key, so anyone on your Wi-Fi can read the Family calendar with it. Put the new link on each phone, then turn this off.": "El enlace de antes de la versión 1.4.3 no tiene clave, así que cualquiera en tu Wi-Fi puede leer el calendario familiar con él. Pon el enlace nuevo en cada teléfono y luego desactiva esto.",
+    "Other devices on your Wi-Fi can open the dashboard": "Otros dispositivos de tu Wi-Fi pueden abrir el panel",
+    "Anyone on your Wi-Fi can then see every calendar and the inbox, and add or delete events. Settings still only opens here.": "Cualquiera en tu Wi-Fi podrá ver todos los calendarios y la bandeja, y agregar o eliminar eventos. Los ajustes se siguen abriendo solo aquí.",
+    "A zip in Downloads only installs when you tap that button, never overnight.": "Un zip en Descargas solo se instala cuando tocas ese botón, nunca de noche.",
+    "This one comes from the Downloads folder. It is the same as the one on GitHub.": "Esta viene de la carpeta Descargas. Es igual a la de GitHub.",
+    "This one comes from the Downloads folder and isn't the same as that version on GitHub, so it can't be installed. Delete the zip.": "Esta viene de la carpeta Descargas y no es igual a esa versión en GitHub, así que no se puede instalar. Borra el zip.",
+    "This one comes from the Downloads folder and wasn't checked against GitHub. Only install it if you put it there yourself.": "Esta viene de la carpeta Descargas y no se comparó con GitHub. Instálala solo si tú la pusiste ahí.",
+    "An update is already being installed.": "Ya se está instalando una actualización.",
+    "The update's link isn't secure (https), so it wasn't installed.": "El enlace de la actualización no es seguro (https), así que no se instaló.",
+    "The update came without a checksum, so it wasn't installed.": "La actualización llegó sin suma de verificación, así que no se instaló.",
+    "The download didn't match its checksum, so it wasn't installed.": "La descarga no coincide con su suma de verificación, así que no se instaló.",
+    "The zip in Downloads isn't the same as that version on GitHub, so it wasn't installed.": "El zip de Descargas no es igual a esa versión en GitHub, así que no se instaló.",
+    "The update isn't the version it says it is, so it wasn't installed.": "La actualización no es la versión que dice ser, así que no se instaló.",
+    "The update couldn't be copied, maybe because the storage is full. Your current version stays.": "No se pudo copiar la actualización, quizá porque el almacenamiento está lleno. Se queda tu versión actual.",
+    "That zip is too big to be an update, so it wasn't installed.": "Ese zip es demasiado grande para ser una actualización, así que no se instaló.",
+    "The answer was too big, so it wasn't used.": "La respuesta era demasiado grande, así que no se usó.",
+    "Bad request.": "La solicitud no es válida.", "The dashboard couldn't save that. Try again.": "El panel no pudo guardar eso. Inténtalo de nuevo."
   };
   // time-of-day words that appear on their own
   ES["AM"] = "a. m."; ES["PM"] = "p. m.";
@@ -360,6 +382,7 @@ var I18N = (function () {
     [/^Couldn't load (.+)$/, "No se pudo cargar $1"],
     [/^Shows in (.+)'s color\.$/, "Se muestra con el color de $1."],
     [/^Weather alerts unavailable(.*)$/, "Alertas del clima no disponibles$1"],
+    [/^The calendar "(.*)" in that file has a link that can't be used, so nothing was changed\.$/, 'El calendario "$1" de ese archivo tiene un enlace que no se puede usar, así que no se cambió nada.'],
     [/^Dinner at (.+)$/, null]
   ];
 
