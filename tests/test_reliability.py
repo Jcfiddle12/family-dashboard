@@ -203,7 +203,7 @@ class Calendars(base.Case):
         self.addCleanup(web.server_close)
         self.addCleanup(web.shutdown)
         self.link = "http://127.0.0.1:%d/school.ics" % web.server_address[1]
-        self.cfg = dict(SETUP, calendars=[{"name": "School", "color": "#111111", "ics": self.link}])
+        self.cfg = dict(SETUP, language="en", calendars=[{"name": "School", "color": "#111111", "ics": self.link}])
 
     def show(self, force=False):
         events, errors, stale = self.s.get_calendar_events(self.cfg, date(2026, 7, 1), date(2026, 8, 1), force)
@@ -310,6 +310,45 @@ class Calendars(base.Case):
         self.s.MAX_FEED = 100_000
         self.body = feed("SUMMARY:" + "x" * 200_000 + "|DTSTART;VALUE=DATE:20260706")
         self.assertEqual(self.show(), ([], ["School: This calendar is too large."], []))
+
+    PRIVATE = ("SUMMARY:Surprise party|LOCATION:Secret place|DESCRIPTION:Hush|CLASS:PRIVATE|DTSTART;VALUE=DATE:20260706", "SUMMARY:Checkup|CLASS:Confidential|DTSTART;VALUE=DATE:20260707",
+               "SUMMARY:Practice|CLASS:PUBLIC|DTSTART;VALUE=DATE:20260708", "SUMMARY:Therapy|CLASS:PRIVATE|DTSTART;TZID=America/Chicago:20260709T090000|DURATION:PT1H|RRULE:FREQ=DAILY;COUNT=2")
+
+    def test_private_events_show_as_busy(self):
+        s = self.s
+        # one day of the repeating event was moved, and doesn't say it's private; the last event has no UID
+        self.body = feed(*self.PRIVATE).replace("END:VCALENDAR", "BEGIN:VEVENT\r\nUID:u3\r\nSUMMARY:Therapy moved\r\nRECURRENCE-ID;TZID=America/Chicago:20260710T090000\r\n"
+                                                "DTSTART;TZID=America/Chicago:20260711T090000\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:No number\r\nCLASS:PRIVATE\r\nDTSTART;VALUE=DATE:20260712\r\nEND:VEVENT\r\nEND:VCALENDAR")
+        self.assertEqual(self.show(), (["Busy", "Busy", "Practice", "Busy", "Busy", "Busy"], [], []))
+        events = s.get_calendar_events(self.cfg, date(2026, 7, 1), date(2026, 8, 1))[0]
+        self.assertNotRegex(json.dumps(events), "Surprise|Secret|Hush|Checkup|Therapy|No number")
+        self.assertEqual([e["uid"] for e in events[:4]], ["u0", "u1", "u2", "u3"])  # what colors and hiding go by
+        self.assertEqual((events[3]["start"], events[3]["end"]), ("2026-07-09T09:00:00-05:00", "2026-07-09T10:00:00-05:00"))
+        self.assertEqual(s.get_calendar_events(dict(self.cfg, language="es"), date(2026, 7, 6), date(2026, 7, 7))[0][0]["title"], "Ocupado")
+        # turned off in Settings
+        cfg, errors = s.save_setup(dict(SETUP, private_busy=False))
+        self.assertEqual((errors, cfg["private_busy"], s.save_setup(SETUP)[0]["private_busy"]), ([], False, False))  # an older page doesn't send it
+        self.cfg["private_busy"] = False
+        self.assertEqual(self.show()[0], ["Surprise party", "Checkup", "Practice", "Therapy", "Therapy moved", "No number"])
+
+    def test_hiding_and_coloring_private_events(self):
+        s = self.s
+        self.body = feed(*self.PRIVATE).replace("UID:u1\r\n", "")
+        put(self.dir, "overrides.json", {"School|u0|2026-07-06": {"hidden": True, "title": "Surprise party", "date": "Jul 6"}, "School|u3": {"color": "#ff0000"},
+                                         "School|Checkup|2026-07-07": {"hidden": True, "title": "Checkup"}, "School|Checkup": {"color": "#00ff00"},
+                                         "School|u2|2026-07-08": {"hidden": True, "title": "Practice"}, "card|note": {"color": "#0000ff"}})
+        self.show()
+        for busy in (True, False):
+            self.cfg["private_busy"] = busy
+            uids = [e["uid"] for e in s.get_calendar_events(self.cfg, date(2026, 7, 1), date(2026, 8, 1))[0]]
+            shown = s.public_overrides(self.cfg)
+            self.assertEqual({k: v.get("title") or v["color"] for k, v in shown.items()}, {
+                "School|u0|2026-07-06": "Busy" if busy else "Surprise party", "School|u3": "#ff0000", "School|u2|2026-07-08": "Practice", "card|note": "#0000ff",
+                "School|%s|2026-07-07" % uids[1]: "Busy" if busy else "Checkup", "School|" + uids[1]: "#00ff00"})
+            self.assertNotIn("Checkup", "".join(shown))
+        self.assertEqual(get(self.dir, "overrides.json")["School|u0|2026-07-06"]["title"], "Surprise party")  # nothing is lost
+        s.save_override({"key": "School|%s|2026-07-07" % uids[1], "hidden": False})
+        self.assertNotIn("School|%s|2026-07-07" % uids[1], s.public_overrides(self.cfg))
 
 
 class Spanish(base.Case):

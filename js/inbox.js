@@ -115,7 +115,8 @@ function mergeDuplicates(list){
   var byKey={},out=[];
   list.forEach(function(o){
     var k1=o.uid?"u|"+o.uid+"|"+(+o.s):null;
-    var k2="t|"+normTitle(o.title)+"|"+(o.allDay?1:0)+"|"+(+o.s)+"|"+(+o.e);
+    // private events all have the same title here, so only the same uid makes them one event
+    var k2=o.private?"p|"+o.key:"t|"+normTitle(o.title)+"|"+(o.allDay?1:0)+"|"+(+o.s)+"|"+(+o.e);
     var hit=(k1&&byKey[k1])||byKey[k2];
     if(hit&&hit.cals.every(function(c){return c.name!==o.calendar})){
       hit.cals.push({name:o.calendar,color:o.calColor});

@@ -270,6 +270,8 @@ var I18N = (function () {
 
   // calendars, emails and time zones
   Object.assign(ES, {
+    "Show private events as Busy": "Mostrar los eventos privados como Ocupado",
+    "Events marked private on a linked calendar show without their title, place or notes.": "Los eventos marcados como privados en un calendario enlazado se muestran sin título, lugar ni notas.",
     "Time zone data is missing": "Faltan los datos de zonas horarias",
     "Events from other time zones can show at the wrong hour. Run the installer again on this device, then restart it.": "Los eventos de otras zonas horarias pueden mostrarse a otra hora. Vuelve a ejecutar el instalador en este dispositivo y luego reinícialo.",
     "The calendar service sent an empty answer.": "El servicio de calendario envió una respuesta vacía.",

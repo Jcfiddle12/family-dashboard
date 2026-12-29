@@ -580,9 +580,21 @@ def _bad_event(cal_name, ev, why):
         _log("Calendar %s: %s" % (cal_name, why))
 
 
-def events_in_range(raw_events, range_start, range_end, cal_name, color):
-    """range_start/range_end are dates. Returns list of dicts for the page."""
+def _private_uids(raw_events):
+    """The events a calendar marks private, by UID: one changed day of a repeating event doesn't always say so itself."""
+    return {ev.get("UID") or _no_uid(ev) for ev in raw_events if ev.get("CLASS", "").strip().upper() in ("PRIVATE", "CONFIDENTIAL")}
+
+
+def _no_uid(ev):
+    """Stands in for the UID of a private event without one. The page would use the title, and that has to stay out."""
+    return "private-" + hashlib.sha1(ev.get("SUMMARY", "").encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def events_in_range(raw_events, range_start, range_end, cal_name, color, busy=None):
+    """range_start/range_end are dates. Returns list of dicts for the page. With busy, that word is all
+    it gets of an event marked private."""
     out = []
+    private = _private_uids(raw_events)
     overrides = {(ev["UID"], _key(ev["RECURRENCE-ID"][0])) for ev in raw_events if "RECURRENCE-ID" in ev and "UID" in ev}
     win_start = datetime.combine(range_start, datetime.min.time()).astimezone()
     win_end = datetime.combine(range_end, datetime.min.time()).astimezone()
@@ -626,12 +638,17 @@ def events_in_range(raw_events, range_start, range_end, cal_name, color):
                 continue
             if not all_day:
                 occ, end = occ.astimezone(), end.astimezone()
-            out.append({
+            one = {
                 "calendar": cal_name, "color": color, "title": ev.get("SUMMARY", "(No title)"), "allDay": bool(all_day),
                 "start": occ.isoformat(), "end": end.isoformat(),
                 "location": ev.get("LOCATION", ""), "description": ev.get("DESCRIPTION", ""), "uid": ev.get("UID", ""),
                 "recurring": repeats,
-            })
+            }
+            if private and (ev.get("UID") or _no_uid(ev)) in private:
+                one["uid"] = ev.get("UID") or _no_uid(ev)
+                if busy:
+                    one.update(title=busy, location="", description="", private=True)
+            out.append(one)
 
     for ev in raw_events:
         if ev.get("STATUS", "").upper() == "CANCELLED" or "DTSTART" not in ev:
@@ -770,6 +787,13 @@ def _cached_ics(src):
         return _ics_cache.setdefault(src, entry)
 
 
+def busy_word(cfg):
+    """What a private event is called on the screen, or None when Settings shows them as they are."""
+    if cfg.get("private_busy", True) is False:
+        return None
+    return "Ocupado" if cfg.get("language") == "es" else "Busy"
+
+
 def get_calendar_events(cfg, range_start, range_end, force=False):
     # Calendars are re-downloaded every 3 minutes (sooner with the Refresh button). The screen is
     # answered from the saved copy straight away and fresh copies arrive in the background.
@@ -778,7 +802,7 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
     except (TypeError, ValueError):
         minutes = 3
     refresh = max(1, min(3, minutes)) * 60
-    results, errors, stale = [], [], []
+    results, errors, stale, busy = [], [], [], busy_word(cfg)
     links = []
     for cal in cfg.get("calendars", []):
         if cal.get("source") != "dashboard" and (cal.get("ics") or "").strip():
@@ -823,7 +847,7 @@ def get_calendar_events(cfg, range_start, range_end, force=False):
             problems.add("calendar:" + name)
             health_set("calendar:" + name, 'Calendar "%s" can\'t refresh' % name, failed.get(src) or cached[2])
         try:
-            found = events_in_range(cached[1], range_start, range_end, name, color)
+            found = events_in_range(cached[1], range_start, range_end, name, color, busy)
             if cal.get("person"):
                 for f in found:
                     f["person"] = cal["person"]
@@ -3319,6 +3343,45 @@ def load_overrides():
     return read_data(OVERRIDES_PATH)
 
 
+def rekey_overrides(new_key):
+    """Moves on-screen changes to the keys new_key(old key) gives. All at once, so two names can trade places."""
+    with _ov_lock:
+        old = load_overrides()
+        data = {}
+        for key, entry in old.items():
+            to = new_key(key)
+            data[to] = dict(data.get(to, {}), **entry) if to != key else dict(entry, **data.get(to, {}))
+        if list(data) != list(old):
+            write_json(OVERRIDES_PATH, data)
+        return data
+
+
+def public_overrides(cfg):
+    """What the screen gets. A hidden event keeps its title for the list of hidden ones, but not when it's private."""
+    data, busy = load_overrides(), busy_word(cfg)
+    for cal in cfg.get("calendars", []) if data else []:
+        src, prefix = (cal.get("ics") or "").strip(), cal.get("name", "Calendar") + "|"
+        cached = src and _cached_ics(src)
+        private = _private_uids(cached[1]) if cached else ()
+        if not private:
+            continue
+        # changes made to one without a UID were kept under its title before 1.4.3
+        by_title = {prefix + ev.get("SUMMARY", "(No title)"): prefix + _no_uid(ev) for ev in cached[1] if not ev.get("UID") and _no_uid(ev) in private}
+
+        def new_key(key):
+            for old in (key, key.rsplit("|", 1)[0]):
+                if old in by_title:
+                    return by_title[old] + key[len(old):]
+            return key
+        if any(new_key(k) != k for k in data):
+            data = rekey_overrides(new_key)
+        for key, entry in data.items():
+            rest = key[len(prefix):]
+            if busy and entry.get("title") and key.startswith(prefix) and (rest in private or rest.rsplit("|", 1)[0] in private):
+                data[key] = dict(entry, title=busy)
+    return data
+
+
 def save_override(body):
     """body: {"key": "...", "color": "#hex"|null, "emoji": "x"|null, "hidden": bool, "title": "...", "date": "..."}
     Empty values remove that change; a key with nothing left is removed."""
@@ -3520,6 +3583,7 @@ def save_setup(new):
 
     cfg["merge_duplicates"] = new.get("merge_duplicates", cfg.get("merge_duplicates", True)) is not False
     cfg["overlap_warnings"] = new.get("overlap_warnings", cfg.get("overlap_warnings", True)) is not False
+    cfg["private_busy"] = new.get("private_busy", cfg.get("private_busy", True)) is not False
     cfg["weather_alerts"] = new.get("weather_alerts", cfg.get("weather_alerts", True)) is not False
     if new.get("language") in ("en", "es"):
         cfg["language"] = new["language"]
@@ -3792,7 +3856,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({"error": "not found"}, 404)
         if path == "/api/overrides":
             try:
-                return self.send_json({"overrides": save_override(body)})
+                save_override(body)
+                return self.send_json({"overrides": public_overrides(cfg)})
             except ValueError as e:
                 return self.send_json({"error": str(e)}, 400)
         if path == "/api/people":
@@ -3910,7 +3975,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if parsed.path == "/api/overrides":
-            return self.send_json({"overrides": load_overrides()})
+            return self.send_json({"overrides": public_overrides(cfg)})
         if parsed.path == "/api/board":
             return self.send_json({"board": load_board()})
         if parsed.path == "/api/alerts":
