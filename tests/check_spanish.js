@@ -84,6 +84,8 @@ function texts(file) {
   }
   return out;
 }
+/* the same text listed twice: the second one silently wins, so a correction to the first would do nothing */
+const keys = [...read('js/i18n.js').matchAll(/(?:^\s*|[{,]\s*)"((?:[^"\\]|\\.)*)"\s*:\s*"/gm)].map(m => m[1]), twice = keys.filter((k, i) => keys.indexOf(k) !== i);
 const missing = [], seen = new Set();
 for (const f of fs.readdirSync(path.join(REPO, 'js')).filter(f => f.endsWith('.js') && !SKIP_FILES.includes(f)).map(f => 'js/' + f).concat('index.html', 'setup.html')) for (const raw of texts(f)) {
   const text = raw.replace(/\s+/g, ' ').trim(), bare = text.replace(/\u0001/g, ' ');
@@ -92,4 +94,5 @@ for (const f of fs.readdirSync(path.join(REPO, 'js')).filter(f => f.endsWith('.j
 }
 if (missing.length) console.log('No Spanish version in js/i18n.js (add one, or list it in OK_AS_IS in tests/check_spanish.js):\n  ' + missing.join('\n  '));
 else console.log('ok    ' + seen.size + ' pieces of text on the screens have a Spanish version');
-process.exit(missing.length ? 1 : 0);
+if (twice.length) console.log('Listed more than once in js/i18n.js:\n  ' + twice.join('\n  '));
+process.exit(missing.length || twice.length ? 1 : 0);

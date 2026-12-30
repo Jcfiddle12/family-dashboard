@@ -1,9 +1,9 @@
 """
 Family Dashboard server
 
-Serves the dashboard page and two small data endpoints:
-  /api/events   calendar events from your iCal (ICS) feeds, recurring events expanded
-  /api/flights  aircraft near home, from an online ADS-B feed or a local receiver
+Serves the dashboard and its settings page, and everything they show or change under /api/:
+  calendars (iCal feeds and the Family calendar), planes overhead, weather, lights, the email inbox,
+  settings, and updates and backups. Everything it keeps is a file next to this one.
 
 Standard library only. Run:  python server.py
 Then open http://localhost:8765 (it opens automatically by default).

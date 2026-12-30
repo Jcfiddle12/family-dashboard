@@ -132,10 +132,10 @@ $("modal").onclick=function(e){
     },function(){hb.dataset.sure="";hb.textContent="Hide this entry";saveFailed()});
     return;
   }
-  var wb=e.target.closest("[data-who]");
-  if(wb){
-    var box=wb.parentNode,undoPick=choose(box.querySelectorAll("[data-who]"),wb);
-    if(box.id==="whoPick")api.setPerson(box.getAttribute("data-id"),wb.getAttribute("data-who")).then(function(){loadEvents()},function(){undoPick();saveFailed()});
+  var whoBtn=e.target.closest("[data-who]");
+  if(whoBtn){
+    var box=whoBtn.parentNode,undoPick=choose(box.querySelectorAll("[data-who]"),whoBtn);
+    if(box.id==="whoPick")api.setPerson(box.getAttribute("data-id"),whoBtn.getAttribute("data-who")).then(function(){loadEvents()},function(){undoPick();saveFailed()});
     return;
   }
   if(id==="delEv"){
