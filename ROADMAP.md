@@ -6,7 +6,7 @@ Schedule approved by JC on Dec 30, 2026. **Dev builds come out twice a week, on 
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
 | 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | On dev Dec 27, 2026 |
-| 1.4.3 | Wed Dec 30 | Safety and fixes: privacy and security, calendar and email reliability, fuller month view, onyx night mode, one command for all tests | Ready on next |
+| 1.4.3 | Wed Dec 30 | Safety and fixes: privacy and security, calendar and email reliability, fuller month view, onyx night mode, one command for all tests | On dev Dec 30, 2026 (a one-time exception, published during the day) |
 | 1.6 | Sun Jan 3 | Palettes for the whole app, and a color for each widget | Planned |
 | 1.6.1 | Wed Jan 6 | The new look: tags, tickets and flap clocks | Planned |
 | 2.0 | Sun Jan 10 | v2.0: Widget modules (nothing looks different yet) | Planned |
