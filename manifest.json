@@ -1,7 +1,7 @@
 {
   "version": "1.4.3",
   "url": "https://raw.githubusercontent.com/Jcfiddle12/family-dashboard/dev/builds/Family-Dashboard-1.4.3.zip",
-  "sha256": "81bd1eb85d1a6d9205ab1ef0cc6e6aa3aaf857dae73259b088ad894294919951",
+  "sha256": "fc80d78d6aea780382d8ed5d3ebc5517769b801790d50e1a8558cb45e06da5de",
   "files": [
     "files.json",
     "server.py",

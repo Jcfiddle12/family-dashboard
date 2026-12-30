@@ -200,8 +200,9 @@ Updates   The dashboard checks GitHub once a day
           version is out, an orange dot shows on the gear. Open Settings,
           Updates and backups to read what's new and tap Install update,
           or turn on Install updates overnight (3 to 5 AM, after a backup; it
-          checks again at 3 AM, so new Dev builds from Sunday midnight install
-          that night).
+          checks again at 3 AM, so new builds install that night).
+          Dev builds come out on Sundays and Wednesdays at midnight, Live
+          builds on Wednesday evenings.
           After an update, a popup shows what changed. Hold the clock to
           see the version, the channel, when it was installed and when it
           last checked.

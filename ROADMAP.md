@@ -1,44 +1,55 @@
-# Roadmap: Dec 20, 2026 to May 23, 2027
+# Roadmap: Dec 20, 2026 to Mar 24, 2027
 
-New order approved by JC on Dec 28, 2026. One Dev build every Sunday. 2.0 is on Jan 10, 3.0 on Feb 7 and 4.0 on May 2.
+Schedule approved by JC on Dec 30, 2026. **Dev builds come out twice a week, on Sundays and Wednesdays at midnight, and one Live build goes out each Wednesday at 8 PM (Central).** The new look comes first; 2.0 is on Jan 10, 3.0 on Jan 24 and 4.0 on Mar 7.
 
 | Dev build | Date | Item | Status |
 |---|---|---|---|
 | 1.4.1 | Sun Dec 20 | Code cleanup, Report a problem, full screen widgets, Hue sensors + Health check light | On dev Dec 20, 2026 |
 | 1.4.2 | Sun Dec 27 | Overlap warnings + 7 small updates (+ What's new popup fix) | On dev Dec 27, 2026 |
-| 1.4.3 | Sun Jan 3 | Safety and fixes: privacy and security, calendar and email reliability, fuller month view, one command for all tests | Ready on next |
+| 1.4.3 | Wed Dec 30 | Safety and fixes: privacy and security, calendar and email reliability, fuller month view, onyx night mode, one command for all tests | Ready on next |
+| 1.6 | Sun Jan 3 | Palettes for the whole app, and a color for each widget | Planned |
+| 1.6.1 | Wed Jan 6 | The new look: tags, tickets and flap clocks | Planned |
 | 2.0 | Sun Jan 10 | v2.0: Widget modules (nothing looks different yet) | Planned |
-| 2.0.1 | Sun Jan 17 | Resize by dragging sides and corners, Reset layout | Planned |
-| 2.0.2 | Sun Jan 24 | Add and remove widgets, compact views, text size, evening dimming | Planned |
-| 2.0.3 | Sun Jan 31 | Split the server into parts, with Hue on the shared light layer | Planned |
-| 3.0 | Sun Feb 7 | v3.0: one Lights widget for Hue, LIFX and Home Assistant | Planned |
-| 3.0.1 | Sun Feb 14 | Fixes only (no new features) | Planned |
-| 3.1 | Sun Feb 21 | Settings PIN, set up from your phone, signed Live builds | Planned |
-| 3.2 | Sun Feb 28 | Phone page + shared shopping list | Planned |
-| 3.3 | Sun Mar 7 | Build your own widgets + photo frame when idle | Planned |
-| 3.4 | Sun Mar 14 | Birthdays and anniversaries, morning briefing (optional), metric units and 24-hour clock | Planned |
-| 3.4.1 | Sun Mar 21 | Fixes only (no new features) | Planned |
-| 3.5 | Sun Mar 28 | Chore chart widget with stars and routines | Planned |
-| 3.6 | Sun Apr 4 | Email confirmations + reply to correct an event | Planned |
-| 3.7 | Sun Apr 11 | Events from a photo or PDF of a flyer | Planned |
-| 3.8 | Sun Apr 18 | Leave-by times + person view | Planned |
-| 3.9 | Sun Apr 25 | Light scenes tied to events (opt-in), lights follow night mode, accessibility | Planned |
-| 4.0 | Sun May 2 | v4.0: Say it or type it, plus polish | Planned |
-| 4.0.1 | Sun May 9 | Fixes only (no new features) | Planned |
+| 2.0.1 | Wed Jan 13 | Resize by dragging sides and corners, Reset layout | Planned |
+| 2.0.2 | Sun Jan 17 | Add and remove widgets, compact views, text size, evening dimming | Planned |
+| 2.0.3 | Wed Jan 20 | Split the server into parts, with Hue on the shared light layer | Planned |
+| 3.0 | Sun Jan 24 | v3.0: one Lights widget for Hue, LIFX and Home Assistant | Planned |
+| 3.0.1 | Wed Jan 27 | Fixes only (no new features) | Planned |
+| 3.1 | Sun Jan 31 | Settings PIN, set up from your phone, signed Live builds | Planned |
+| 3.2 | Wed Feb 3 | Phone page + shared shopping list | Planned |
+| 3.3 | Sun Feb 7 | Build your own widgets + photo frame when idle | Planned |
+| 3.4 | Wed Feb 10 | Birthdays and anniversaries, morning briefing (optional), metric units and 24-hour clock | Planned |
+| 3.4.1 | Sun Feb 14 | Fixes only (no new features) | Planned |
+| 3.5 | Wed Feb 17 | Chore chart widget with stars and routines | Planned |
+| 3.6 | Sun Feb 21 | Email confirmations + reply to correct an event | Planned |
+| 3.7 | Wed Feb 24 | Events from a photo or PDF of a flyer | Planned |
+| 3.8 | Sun Feb 28 | Leave-by times + person view | Planned |
+| 3.9 | Wed Mar 3 | Light scenes tied to events (opt-in), lights follow night mode, accessibility | Planned |
+| 4.0 | Sun Mar 7 | v4.0: Say it or type it, plus polish | Planned |
+| 4.0.1 | Wed Mar 10 | Fixes only (no new features) | Planned |
 
 **Live now: 1.4.2**, published Dec 28, 2026 with JC's go-ahead in chat, because Live 1.4 had security holes and dropped Settings changes.
 
-**Live milestones** (approved by JC on Dec 28, 2026; they replace the ones from Dec 20). Builds spend at least two weeks on Dev first. The Sunday run promotes one build to Live on these dates, only if no open GitHub issue from JC is about that build or the Live build:
+**Live builds** (approved by JC on Dec 30, 2026; they replace the milestones from Dec 28). Every Wednesday at 8 PM Central, Live gets the newest build that has been on Dev for at least 14 days, unless an open GitHub issue from JC is about that build or the Live build. If every Dev build is on time, that means:
 
-| Sunday | Promote to Live |
+| Wednesday, 8 PM | Goes to Live |
 |---|---|
-| Jan 17, 2027 | 1.4.3 |
-| Feb 14, 2027 | 2.0.3 |
-| Feb 28, 2027 | 3.0.1 |
-| Apr 4, 2027 | 3.4.1 |
-| May 23, 2027 | 4.0.1 (signed by JC, see 3.1) |
+| Jan 6 | Nothing yet (no build has had 14 days) |
+| Jan 13 | 1.4.3 |
+| Jan 20 | 1.6.1 |
+| Jan 27 | 2.0.1 |
+| Feb 3 | 2.0.3 |
+| Feb 10 | 3.0.1 |
+| Feb 17 | 3.2 |
+| Feb 24 | 3.4 (the first one JC signs, see 3.1) |
+| Mar 3 | 3.5 |
+| Mar 10 | 3.7 |
+| Mar 17 | 3.9 |
+| Mar 24 | 4.0.1 |
 
-Each row's version is the one to use. Each Planned row is one Sunday build and includes everything listed in its section below, and nothing more.
+If a Dev build slips, Live follows the 14-day rule, not this table.
+
+Each row's version is the one to use. Each Planned row is one build and includes everything listed in its section below, and nothing more. The order counts more than the dates: when a fix or a hard item takes a slot, everything after it moves back one.
 
 **Nothing a family has set up is ever lost.** Every build keeps the Hue Bridge connection, the chosen rooms, the widget layout and sizes, card colors and every other setting exactly as they are. Old settings are carried forward into any new format, and a backup is made before anything changes.
 
@@ -92,21 +103,44 @@ Approved by JC on Dec 28, 2026, from the Dec 28 review. No new features. The ful
 - Done when: every check passes, and updates from 1.4, 1.4.1 and 1.4.2 keep every setting.
 - **For the phone page (3.2):** other devices are kept out in one place (`kept_out` in server.py). The phone page has to go through its PIN there, for every address and method.
 
-## v2.0 (Sun Jan 10, 2027): resizable widgets, built up over three Sundays
+## The new look (Jan 3 and Jan 6, 2027)
+
+Approved by JC on Dec 30, 2026, from a prototype he tried. The design files are on the `design` branch of the private staging repo, in `new-look/`: start with its README. They stay private; never copy them to `next`, `dev` or `live`.
+
+### 1.6: Palettes for the whole app, and a color for each widget
+- **A palette changes the whole app:** the background, the calendar, every widget, Settings, the Inbox, the Add sheet, the setup page and every pop-up. One tap in Settings, Screen, and it shows at once.
+- **Palettes named after airports:** DFW, DAL, ATL, IAH, SEA, HNL, JFK, DEN, LAS, MSP, TPA and HVN, plus Jet age, Field, Lounge, Miami and Teal. Use the airport code only: no airline names, logos or slogans anywhere in the app, its files or its notes.
+- **Classic** is today's colors. It stays on until someone picks another palette, so an update changes nothing by itself.
+- Every palette has a day and a night version. Night keeps the onyx background, whatever the palette.
+- **The color picker is for one widget:** hold a widget, and its sheet offers the palette's own colors first, then a general set, then any color on the wheel. "Use palette color" takes it off again. The color picker never changes anything but that widget.
+- A widget keeps its own color when the palette changes. The palette screen shows "Clear 3 widget colors" when there are any. Card colors a family picked before stay as those widgets' own colors, Soft or Bold included.
+- People keep their own colors; they only get lighter or darker where the text would be hard to read.
+- Done when: every screen follows the palette in day and night; a test in `tests/run_all.py` finds no text under 4.5:1 (3:1 for large text) in any palette or widget color; existing card colors look right after updating from 1.4, 1.4.1, 1.4.2 and 1.4.3; and the choices survive a restart, a backup and an export.
+
+### 1.6.1: The new look
+- Today's widgets drawn as things from a trip: a flap clock, Up next as a luggage tag, weather as a round sticker, flights on a flap board, the countdown as a boarding pass, meals as an order slip, lights as key tags, the note as label tape. In the calendar, today is a solid block, and special events get a ticket, a sticker or a label.
+- Same widgets, same three places, same taps, holds and swipes. Moving and resizing come with 2.0.1. The lists, chores and family widgets in the prototype get this look when they are built (3.2, 3.3 and 3.5).
+- The Add sheet, day view, Inbox, Settings and pop-ups match.
+- Fonts are written into css/fonts.css with their licenses, like Figtree. Nothing loads from Google.
+- Torn edges and paper are drawn once, not filtered live, so the tablet stays quick. Flaps only turn when what they show changes.
+- Done when: the screens match the pictures on the `design` branch in day and night, with DFW, DAL and HNL; nothing is cut off with a full month; Spanish fits everywhere; every existing test passes; and scrolling is as smooth as in 1.6.
+
+## v2.0 (Sun Jan 10, 2027): resizable widgets, built up over three builds
 
 The defining 2.0 feature, decided and approved by JC on Dec 19, 2026.
 
 ### 2.0: Widget modules
-- Give every widget the same self-contained shape: its drawing code, compact view, smallest size, settings, styles and Spanish text in one place, and one way for the layout to ask it to redraw at a new size. Resizing then works the same for every widget, and new widgets become one drop-in piece. The calendar becomes part of the layout too.
+- Give every widget the same self-contained shape: its drawing code, compact view, smallest size, settings, styles and Spanish text in one place, and one way for the layout to ask it to redraw at a new size. Resizing then works the same for every widget, and new widgets become one drop-in piece. The calendar becomes part of the layout too, and each widget keeps its own color (1.6).
 - One list of widgets instead of three (js/widgets.js, setup.html and server.py each have their own today).
 - The server gets ready to save a size for each card and more than four widgets, and keeps layout details it doesn't know. Layouts saved before stay as they are.
-- Screenshot tests that compare the dashboard before and after, in light, dark and night, so "looks the same" is checked and not guessed.
+- Screenshot tests that compare the dashboard before and after, in day and night and in three palettes, so "looks the same" is checked and not guessed.
 - No resizing yet.
 - Done when: all nine widgets use the shared shape, the dashboard looks and works exactly as before, and every existing test passes.
 
 ### 2.0.1: Resize by dragging, and Reset layout
 - Press and drag any side or corner of any card, the calendar included, to resize it.
 - Cards never overlap and never leave a gap: growing one shrinks its neighbours, and the layout always fills the screen, however it was resized.
+- The prototype on the `design` branch shows the way it should feel: press the settings icon, then drag, swap or color a widget.
 - Taps, holds, swipes and scrolling near an edge keep working. A drag only starts once the finger moves.
 - Sizes are saved and survive restarts and updates, with a Reset layout button to go back to the default.
 - Done when: every card resizes from its edges and corners, nothing overlaps or leaves a gap at any size, and Reset layout brings back the default.
@@ -127,7 +161,7 @@ The defining 2.0 feature, decided and approved by JC on Dec 19, 2026.
 - **One light system layer:** any light system answers the same questions (rooms, lights, sensors) and takes the same commands (on/off, brightness, white, color, scenes). Hue moves onto it with no change anyone can see.
 - Done when: the tests pass before and after the split with identical results; tablets on 1.4, 1.4.1, 1.4.2 and the previous build each update to it with every setting intact; and an existing Hue setup has nothing to redo (same rooms, same tiles, same layout).
 
-## v3.0 (Sun Feb 7, 2027): lights for every system
+## v3.0 (Sun Jan 24, 2027): lights for every system
 
 Decided by JC on Dec 20, 2026. The light systems picked: Philips Hue (already in), LIFX, Home Assistant, TP-Link Kasa / Tapo (through Home Assistant for now).
 
@@ -152,10 +186,10 @@ Decided by JC on Dec 20, 2026. The light systems picked: Philips Hue (already in
 
 **Signed Live builds, part of 3.1:**
 - A Live build only installs if JC has signed it. The signature covers the channel, the version and the zip's checksum. Tablets check it with a public key inside the app, plus a spare one.
-- The private key stays on JC's own PC. It is never on GitHub, in the staging repo or in the Sunday task. JC makes it together with Claude in a chat before Feb 21.
-- If the public key isn't in the repo by Feb 21, build the rest of 3.1, leave signing for 3.4.1, and tell JC.
+- The private key stays on JC's own PC. It is never on GitHub, in the staging repo or in a scheduled task. JC makes it together with Claude in a chat before Jan 31.
+- If the public key isn't in the repo by Jan 31, build the rest of 3.1, leave signing for 3.4.1, and tell JC.
 - Dev builds aren't signed, because they are published automatically. Settings says so next to the update channel.
-- Tablets on Live start checking once they run a build that has this: 3.4.1 on Apr 4. The first build that needs JC's signature is 4.0.1 on May 23. The Sunday task's instructions have to change before then: it prepares the Live build, asks JC to sign it, and publishes it only when it is signed.
+- Tablets on Live start checking once they run a build that has this: 3.2 on Feb 17. The first build that needs JC's signature is 3.4 on Feb 24, and then every Live build does, once a week. JC can drop signing before Jan 31 if that is too much; then leave it out of 3.1. Before Feb 24 the Live run's instructions have to change: prepare the build, ask JC to sign it, and publish it only when it is signed.
 - Done when: a tablet on Live refuses a build with a missing or wrong signature and says why, and installs a signed one.
 
 ### 3.2: Phone page + shared shopping list
@@ -211,7 +245,7 @@ JC approves the details of build your own widgets before this is built.
 - What it finds waits in the Inbox to be confirmed before anything goes on the calendar.
 - Done when: a photo of a flyer with two dates gives two events to confirm, and with the setting off no picture leaves the home.
 
-## v4.0 (Sun May 2, 2027): it thinks ahead
+## v4.0 (Sun Mar 7, 2027): it thinks ahead
 
 Decided by JC on Dec 20, 2026.
 
@@ -236,19 +270,27 @@ Decided by JC on Dec 20, 2026.
 
 ## How builds move
 
-Three branches: `next` (private staging repo, work in progress), `dev` (public, weekly test builds) and `live` (public, stable).
+Three branches: `next` (private staging repo, work in progress), `dev` (public, test builds twice a week) and `live` (public, stable, once a week).
 
 0. **Updates never remove a family's setup.** Light connections, chosen rooms, widgets and layout, colors and all other settings carry forward through every build; format changes migrate the old settings, after a backup.
 1. **Work done in chat goes to `next`.** Each piece gets the version its row names (or the next free one), its CHANGELOG section and a row here marked "Ready on next" (or "In progress on next" if unfinished). Nothing from chat goes to `dev` or `live` directly.
-2. **Every Sunday at midnight (Central) the scheduled task compares `next` with `dev`:**
+2. **The Dev run: every Sunday and Wednesday at midnight (Central).** It only ever publishes to `dev` (and `next`), never to `live`. It compares `next` with `dev`:
+   - First, open issues from JC (see 4): fix those before anything else.
    - `next` is ahead and Ready: test it and publish it to `dev` as is.
    - `next` is ahead but In progress: finish that row's item, test, and publish to `dev` and `next`.
    - Same version on both: build the next Planned item under the version its row names, test, and publish to `dev` and `next`.
-   The "1.5" on `dev` is a retired label and counts as older than 1.4.1.
-3. **Live moves only with JC's approval.** JC approved the Live milestones listed under the table above; the Sunday run promotes those on their dates if no open issue from JC is about the build. Any other promotion needs JC's green light in a conversation. From 4.0.1 on, a Live build also needs his signature (see 3.1).
-4. **To report a problem:** JC opens an issue on the public repo with the version in the title, like "1.4.1: weather card is blank". The next Sunday build fixes those first. Anyone can post on a public repo, so the Sunday run reads only issues opened by JC's account; a report from someone else counts once JC opens his own issue about it.
+   - An item that isn't finished and tested is not published. It stays on `next` as "In progress on next" for the next run.
+   - The "1.5" on `dev` is a retired label and counts as older than 1.4.1.
+3. **The Live run: every Wednesday at 8 PM (Central), its own scheduled task.** JC approved this weekly push on Dec 30, 2026. It only ever publishes to `live`, and builds nothing new:
+   - Pick the newest build that was published to `dev` at least 14 days ago and is newer than the one on `live`. Count from the time the commit with that version's manifest.json reached `dev`. No such build: do nothing and say so.
+   - Stop and tell JC if an open issue from him is about that build or the Live build, or if a later Dev build fixed something serious in it (lost data, a security hole, a dashboard that doesn't start).
+   - Take that build's own files from the history of `dev`, not today's `dev`. Stamp them with `python3 make_release.py <folder> live`, run every test, and test the update from the build that is on `live` now.
+   - Publish to `live`, then download the zip from GitHub and check it against its checksum. Tell JC what went out.
+   - From Feb 24 on, a Live build also needs JC's signature (see 3.1).
+   - Anything else on `live` needs JC's green light in a conversation.
+4. **To report a problem:** JC opens an issue on the public repo with the version in the title, like "1.4.1: weather card is blank". The next Dev build fixes those first, and later items move back if needed. Anyone can post on a public repo, so both runs read only issues opened by JC's account; a report from someone else counts once JC opens his own issue about it. An issue that a published build already fixed doesn't hold anything up (issue 1 was fixed in 1.4.2).
 5. **Tests:** every build runs `python3 tests/run_all.py` before it is published, and publishes nothing unless all of it passes.
-6. Nothing beyond this list is built without JC's approval. When the list runs out, the Sunday run asks for the next list instead of building.
+6. Nothing beyond this list is built without JC's approval. When the list runs out, the Dev run asks for the next list instead of building.
 
 ## After 4.0 (no dates yet)
 

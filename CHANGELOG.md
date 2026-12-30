@@ -2,7 +2,7 @@
 
 Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` branch until JC approves one for Live. Every zip is in the `builds` folder.
 
-## 1.4.3 (Dev, Jan 3, 2027)
+## 1.4.3 (Dev, Dec 30, 2026)
 - A safety and fixes build. Everything you have set up is kept.
 - The dashboard now only opens on its own device. If you also open it on a phone, laptop or second screen, turn that on once in Settings, Calendars: "Other devices on your Wi-Fi can open the dashboard".
 - The Family calendar link for phones now has a private key in it. Settings, Calendars shows the new link. Phones that already follow the calendar keep working until you turn the old link off there.
