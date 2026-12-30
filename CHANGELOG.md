@@ -24,6 +24,7 @@ Newest first. Live builds are on the `live` branch. Dev builds are on the `dev` 
 - Changing an event's start time moves its end time too. Events over several days show the day they end.
 - A slow connection no longer puts another month's events on the month you're looking at.
 - Smaller and upright screens fit. The health light pulses a few times, then stays still.
+- Night mode is onyx black now: the calendar, cards and buttons lost their blue tint. Card colors you picked yourself stay as they are. The small calendar and clock icons in the Add form show up at night too.
 - More of the dashboard is in Spanish.
 
 ## 1.4.2 (Live, Dec 28, 2026; Dev, Dec 27, 2026)

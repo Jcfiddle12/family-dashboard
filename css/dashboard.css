@@ -6,9 +6,9 @@
   --accent:#2563d9; --accent-ink:#ffffff; --today-bg:#eaf1ff; --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 14px rgba(0,0,0,.04);
   --up:#178a5b; --down:#c0631a; --sun:#e5a00d; --cloud:#8a94a3; --rain:#2f7de0;
 }
-body.night{
-  --bg:#0b0e13; --panel:#141921; --panel2:#11161d; --ink:#e7ecf2; --muted:#9aa5b3; --line:#252d38;
-  --accent:#6ea2ff; --accent-ink:#0b0e13; --today-bg:#18243a; --shadow:none;
+body.night{color-scheme:dark; /* the tablet's own date, time and tick boxes too */
+  --bg:#080808; --panel:#0f0f0f; --panel2:#0a0a0a; --ink:#ececec; --muted:#a3a3a3; --line:#2b2b2b; /* onyx */
+  --accent:#6ea2ff; --accent-ink:#080808; --today-bg:#18243a; --shadow:none;
   --up:#4fd19a; --down:#f0a15a; --sun:#f2c14e; --cloud:#9aa5b3; --rain:#6ea2ff;
 }
 *{box-sizing:border-box}

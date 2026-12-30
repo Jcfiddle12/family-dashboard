@@ -84,6 +84,7 @@ Small updates approved by JC on Dec 20, 2026 (all done):
 
 ### 1.4.3: Safety and fixes
 Approved by JC on Dec 28, 2026, from the Dec 28 review. No new features. The full list is in CHANGELOG.md.
+- **Onyx night mode (asked for by JC on Dec 30):** night mode is neutral black, without the old blue tint, on the calendar, cards and buttons.
 - **Privacy and security:** only the dashboard's own device can open it unless Settings allows others; the phones' calendar link has a key; mail connections and senders are checked; updates need https, a checksum and the right version, and never install from Downloads overnight; other websites are kept out; flight feeds and the forecast get a rounded place; private events show as Busy.
 - **Reliability:** a calendar never empties itself when its link answers with something else; invites are matched by their ID; people, calendars and filters have permanent ids, so renames keep everything; emails are never added twice or lost; one settings change at a time; repeating events are read much faster.
 - **Screen:** a fuller month view, pop-ups in front of full screen cards, clear messages when a save fails, narrow and upright screens.
